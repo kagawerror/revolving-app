@@ -290,6 +290,7 @@ class _FullBreakdown extends StatelessWidget {
           negative: true,
           tone: _entryTone(e.status),
         ),
+        if (e.remarks.isNotEmpty) _EntryNote(remarks: e.remarks),
       ],
     ];
   }
@@ -316,6 +317,32 @@ StatusTone _entryTone(LiquidationEntryStatus status) => switch (status) {
       LiquidationEntryStatus.forApproval => StatusTone.warning,
       LiquidationEntryStatus.rejected => StatusTone.danger,
     };
+
+/// The remarks entered against a single liquidation line item, e.g. "Receipt
+/// from Mercury Drug". Sits directly under its [_FullRow], caption-sized and
+/// muted so it reads as a footnote rather than competing with the amount.
+class _EntryNote extends StatelessWidget {
+  const _EntryNote({required this.remarks});
+
+  final String remarks;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        'Note: $remarks',
+        style: textTheme.bodySmall?.copyWith(
+          color: scheme.onSurfaceVariant,
+          fontStyle: FontStyle.italic,
+        ),
+      ),
+    );
+  }
+}
 
 /// Muted stand-in for "we looked, there is nothing itemized to show". Mirrors
 /// [_FullRow]'s label/value geometry so the column stays visually aligned.
@@ -461,6 +488,9 @@ String _semanticSummary(RequestBreakdown b, [List<LiquidationEntry>? entries]) {
   } else {
     for (final e in entries) {
       parts.add('${_entryLabel(e)}, minus ${e.amount.format()}');
+      if (e.remarks.isNotEmpty) {
+        parts.add('note: ${e.remarks}');
+      }
     }
   }
 

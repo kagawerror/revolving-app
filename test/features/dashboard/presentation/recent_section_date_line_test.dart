@@ -17,8 +17,11 @@ import 'package:rev_app/features/requests/domain/request_status.dart';
 /// used to clip every subtitle to ONE line, so the `'purpose\ndate'` subtitle
 /// that `recentDateLine` builds had its date silently thrown away and the
 /// Recent-activity list never actually showed a date. `_RecentTile` now passes
-/// `subtitleMaxLines: 2`. (`AppListTile`'s own default stays 1 — every other
-/// call site is single-line and unaffected.)
+/// `subtitleMaxLines: 2`, and `AppListTile` renders each `\n`-separated segment
+/// as its own single-line `Text` — so a long purpose that wraps on its own
+/// can no longer crowd the date line out of its shared budget either.
+/// (`AppListTile`'s own default stays 1 — every other call site is
+/// single-line and unaffected.)
 const _emptySummary = DashboardSummary(
   totals: FundTotals(
     totalBudget: Money.zero,
@@ -32,46 +35,85 @@ const _emptySummary = DashboardSummary(
   pendingReplenishmentCount: 0,
 );
 
-FundRequest _released() => FundRequest(
+FundRequest _released({String purpose = 'Fuel reimbursement'}) => FundRequest(
       id: 'r1',
       companyId: 'c1',
       fundId: 'f1',
       createdByUid: 'u1',
       beneficiaryName: 'Maria Santos',
       amount: Money.fromCentavos(250000),
-      purpose: 'Fuel reimbursement',
+      purpose: purpose,
       proofImageUrl: 'https://example.test/proof.jpg',
       status: RequestStatus.released,
       createdAt: DateTime(2026, 6, 13, 10, 0),
       releasedAt: DateTime(2026, 6, 14, 9, 0),
     );
 
+Widget _dashboardWithRequest(FundRequest request) => ProviderScope(
+      overrides: [
+        themeControllerProvider.overrideWithValue(
+          ThemeState(
+            mode: ThemeMode.light,
+            seed: AppAccents.byId(AppAccents.defaultId).seed,
+          ),
+        ),
+        dashboardSummaryProvider
+            .overrideWithValue(const AsyncValue.data(_emptySummary)),
+        dashboardFundsProvider.overrideWithValue(const AsyncValue.data([])),
+        recentRequestsProvider.overrideWith((ref) => Stream.value([request])),
+        dashboardPendingPartialByRequestProvider.overrideWithValue(const {}),
+        companyNamesProvider.overrideWithValue(const {}),
+        // Keep the Activity-history section inert; these tests are about the
+        // pre-existing Recent-activity list.
+        activityHistoryControllerProvider
+            .overrideWith(ActivityHistoryController.new),
+      ],
+      child: const MaterialApp(home: Scaffold(body: DashboardBody())),
+    );
+
 void main() {
   testWidgets(
       'the Recent-activity tile renders its created/released date line instead '
       'of clipping it away', (tester) async {
+    await tester.pumpWidget(_dashboardWithRequest(_released()));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.dragUntilVisible(
+      find.text('Maria Santos'),
+      find.byType(Scrollable).first,
+      const Offset(0, -260),
+    );
+    await tester.pump();
+
+    // Notes and date now render as two independent single-line Text widgets
+    // (Name / Notes / Created_date), each with its own line budget.
+    final notes = find.text('Fuel reimbursement');
+    final dateLine =
+        find.text('Created 13 Jun 2026 · Released 14 Jun 2026');
+    expect(notes, findsOneWidget);
+    expect(dateLine, findsOneWidget);
+
+    final notesWidget = tester.widget<Text>(notes);
+    final dateWidget = tester.widget<Text>(dateLine);
+    expect(notesWidget.maxLines, 1);
+    expect(dateWidget.maxLines, 1);
+
+    // Nothing was ellipsized away: each line fit inside its own budget.
+    expect(tester.renderObject<RenderParagraph>(notes).didExceedMaxLines,
+        isFalse);
+    expect(tester.renderObject<RenderParagraph>(dateLine).didExceedMaxLines,
+        isFalse);
+  });
+
+  testWidgets(
+      'a long purpose that wraps onto two visual lines still leaves the '
+      'created date visible below it', (tester) async {
+    const longPurpose =
+        'Reimbursement for fuel and toll expenses incurred during the '
+        'multi-city supplier site visits conducted last week';
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          themeControllerProvider.overrideWithValue(
-            ThemeState(
-              mode: ThemeMode.light,
-              seed: AppAccents.byId(AppAccents.defaultId).seed,
-            ),
-          ),
-          dashboardSummaryProvider
-              .overrideWithValue(const AsyncValue.data(_emptySummary)),
-          dashboardFundsProvider.overrideWithValue(const AsyncValue.data([])),
-          recentRequestsProvider.overrideWith((ref) => Stream.value([_released()])),
-          dashboardPendingPartialByRequestProvider.overrideWithValue(const {}),
-          companyNamesProvider.overrideWithValue(const {}),
-          // Keep the Activity-history section inert; this test is about the
-          // pre-existing Recent-activity list.
-          activityHistoryControllerProvider
-              .overrideWith(ActivityHistoryController.new),
-        ],
-        child: const MaterialApp(home: Scaffold(body: DashboardBody())),
-      ),
+      _dashboardWithRequest(_released(purpose: longPurpose)),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -83,17 +125,41 @@ void main() {
     );
     await tester.pump();
 
-    final subtitle = find.textContaining('Created 13 Jun 2026');
-    expect(subtitle, findsOneWidget);
+    final dateLine =
+        find.text('Created 13 Jun 2026 · Released 14 Jun 2026');
+    expect(dateLine, findsOneWidget,
+        reason: 'the wrapping purpose text must not crowd the date line '
+            'out of the tile');
+  });
 
-    final widget = tester.widget<Text>(subtitle);
-    expect(widget.data, contains('Fuel reimbursement'));
-    expect(widget.data, contains('\n'), reason: 'purpose + date are two lines');
-    expect(widget.data, contains('Released 14 Jun 2026'));
-    expect(widget.maxLines, 2);
+  testWidgets(
+      "a purpose with the user's own embedded newlines (the Purpose field is "
+      'a 3-line TextFormField) still leaves the created date visible',
+      (tester) async {
+    // AppListTile's subtitle protocol treats every '\n' as a new line and
+    // keeps only the first `subtitleMaxLines` of them. Without collapsing the
+    // purpose's own newlines first, this 2-line purpose plus the date line
+    // would split into 3 segments and the date (3rd) would be dropped.
+    const multilinePurpose = 'Fuel and toll\nfor supplier site visit';
+    await tester.pumpWidget(
+      _dashboardWithRequest(_released(purpose: multilinePurpose)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
-    // Nothing was ellipsized away: the paragraph fit inside its maxLines.
-    final paragraph = tester.renderObject<RenderParagraph>(subtitle);
-    expect(paragraph.didExceedMaxLines, isFalse);
+    await tester.dragUntilVisible(
+      find.text('Maria Santos'),
+      find.byType(Scrollable).first,
+      const Offset(0, -260),
+    );
+    await tester.pump();
+
+    final dateLine =
+        find.text('Created 13 Jun 2026 · Released 14 Jun 2026');
+    expect(dateLine, findsOneWidget,
+        reason: "the purpose's own embedded newline must not crowd the date "
+            'line out of the tile');
+    expect(find.textContaining('\n'), findsNothing,
+        reason: 'the purpose newline must be collapsed to a single line');
   });
 }

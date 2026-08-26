@@ -10,8 +10,12 @@ import 'package:rev_app/features/requests/data/firestore_request_repository.dart
 import 'package:rev_app/features/requests/domain/fund_request.dart';
 
 void main() {
-  ReplenishmentItem full(String id) =>
-      ReplenishmentItem(requestId: id, isPartial: false, amount: Money.zero);
+  ReplenishmentItem full(String id, [String remarks = 'ok']) =>
+      ReplenishmentItem(
+          requestId: id,
+          isPartial: false,
+          amount: Money.zero,
+          remarks: remarks);
   ReplenishmentItem partial(String id, int centavos, String remarks) =>
       ReplenishmentItem(
           requestId: id,
@@ -672,6 +676,23 @@ void main() {
     final res = await repo.createDraft(
         fundId: 'f1', items: [partial('r1', 100000, '')], createdByUid: 'inc');
     expect(res.failureOrNull, isA<ValidationFailure>());
+  });
+
+  test('createDraft: full also requires remarks', () async {
+    final repo = FirestoreReplenishmentRepository(db);
+    final res = await repo.createDraft(
+        fundId: 'f1', items: [full('r1', '')], createdByUid: 'inc');
+    expect(res.failureOrNull, isA<ValidationFailure>());
+  });
+
+  test('createDraft: a full item persists its trimmed remarks', () async {
+    final repo = FirestoreReplenishmentRepository(db);
+    final res = await repo.createDraft(
+        fundId: 'f1',
+        items: [full('r1', '  paid in full  ')],
+        createdByUid: 'inc');
+    expect(res.isOk, isTrue);
+    expect(res.valueOrNull!.items.single.remarks, 'paid in full');
   });
 
   test('submit: a partial credits the fund, keeps the request released, writes a partial record', () async {

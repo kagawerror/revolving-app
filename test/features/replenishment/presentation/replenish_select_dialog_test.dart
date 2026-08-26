@@ -47,7 +47,9 @@ Widget _host(List<FundRequest> releasable, {bool online = true}) =>
     );
 
 void main() {
-  testWidgets('submit is disabled until a request is selected', (tester) async {
+  testWidgets(
+      'submit is disabled until a request is selected and remarks are entered',
+      (tester) async {
     await tester.pumpWidget(_host([_req('r1', 400000), _req('r2', 300000)]));
     final submit = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Submit & replenish'));
@@ -58,9 +60,17 @@ void main() {
     await tester.tap(find.text('Bene r1'));
     await tester.pump();
 
+    // Selected but still no remarks -> stays disabled (required for Full too).
     final submit2 = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Submit & replenish'));
-    expect(submit2.onPressed, isNotNull); // enabled
+    expect(submit2.onPressed, isNull);
+
+    await tester.enterText(find.widgetWithText(TextField, 'Remarks'), 'paid');
+    await tester.pump();
+
+    final submit3 = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Submit & replenish'));
+    expect(submit3.onPressed, isNotNull); // enabled
   });
 
   testWidgets('selected total reflects the checked requests', (tester) async {
@@ -76,12 +86,21 @@ void main() {
     expect(find.textContaining('Bene'), findsNothing); // no request cards
   });
 
-  testWidgets('switching a row to Partial reveals amount + remarks and gates submit',
+  testWidgets(
+      'switching a row to Partial reveals the amount field, keeps remarks, and gates submit',
       (tester) async {
     await tester.pumpWidget(_host([_req('r1', 400000)]));
     await tester.tap(find.text('Bene r1'));
     await tester.pump();
-    // Default Full -> submit enabled.
+    // Full is selected by default, but remarks are required for Full too.
+    expect(
+        tester
+            .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Submit & replenish'))
+            .onPressed,
+        isNull);
+    await tester.enterText(find.widgetWithText(TextField, 'Remarks'), 'half');
+    await tester.pump();
     expect(
         tester
             .widget<FilledButton>(
@@ -92,9 +111,10 @@ void main() {
     // Switch to Partial.
     await tester.tap(find.text('Partial'));
     await tester.pump();
-    // Amount + remarks fields appear; submit disabled until valid.
+    // Amount field appears; the already-entered remarks are preserved.
     expect(find.widgetWithText(TextField, 'Partial amount'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Remarks'), findsOneWidget);
+    // Submit is disabled again: a partial needs a valid amount too.
     expect(
         tester
             .widget<FilledButton>(
@@ -102,10 +122,9 @@ void main() {
             .onPressed,
         isNull);
 
-    // Enter a valid partial (< 4000) + remarks -> enabled.
+    // Enter a valid partial (< 4000); remarks are still 'half' from before.
     await tester.enterText(
         find.widgetWithText(TextField, 'Partial amount'), '1000');
-    await tester.enterText(find.widgetWithText(TextField, 'Remarks'), 'half');
     await tester.pump();
     expect(
         tester

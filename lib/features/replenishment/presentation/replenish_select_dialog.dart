@@ -56,10 +56,10 @@ class _ReplenishSelectDialogState extends ConsumerState<ReplenishSelectDialog> {
   }
 
   bool _rowValid(FundRequest r) {
-    if (!_partial.contains(r.id)) return true; // Full is always valid
+    if ((_remarks[r.id] ?? '').trim().isEmpty) return false;
+    if (!_partial.contains(r.id)) return true; // Full: amount is fixed to remaining
     final c = _partialCentavos(r.id);
-    if (c == null || c <= 0 || c >= r.remaining.centavos) return false;
-    return (_remarks[r.id] ?? '').trim().isNotEmpty;
+    return c != null && c > 0 && c < r.remaining.centavos;
   }
 
   bool get _canSubmit =>
@@ -158,6 +158,7 @@ class _ReplenishSelectDialogState extends ConsumerState<ReplenishSelectDialog> {
             requestId: r.id,
             isPartial: false,
             amount: r.remaining,
+            remarks: (_remarks[r.id] ?? '').trim(),
           ),
         );
       }
@@ -392,6 +393,7 @@ class _ReplenishSelectDialogState extends ConsumerState<ReplenishSelectDialog> {
                       if (isPartial) ...[
                         const SizedBox(height: AppTokens.md),
                         TextField(
+                          key: ValueKey('partialAmount_${r.id}'),
                           enabled: !_busy,
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,
@@ -408,16 +410,24 @@ class _ReplenishSelectDialogState extends ConsumerState<ReplenishSelectDialog> {
                           ),
                           onChanged: (v) => setState(() => _amount[r.id] = v),
                         ),
-                        const SizedBox(height: AppTokens.sm),
-                        TextField(
-                          enabled: !_busy,
-                          decoration: const InputDecoration(
-                            labelText: 'Remarks',
-                            prefixIcon: Icon(Icons.notes_outlined),
-                          ),
-                          onChanged: (v) => setState(() => _remarks[r.id] = v),
-                        ),
                       ],
+                      const SizedBox(height: AppTokens.sm),
+                      TextField(
+                        // Explicit key: Full <-> Partial toggling changes this
+                        // field's position in the Column (the amount field above
+                        // it appears/disappears), and without a key Flutter would
+                        // recycle whichever TextField Element sits at the same
+                        // slot — silently donating the amount field's typed text
+                        // into this one (or vice versa) instead of preserving
+                        // each field's own value.
+                        key: ValueKey('remarks_${r.id}'),
+                        enabled: !_busy,
+                        decoration: const InputDecoration(
+                          labelText: 'Remarks',
+                          prefixIcon: Icon(Icons.notes_outlined),
+                        ),
+                        onChanged: (v) => setState(() => _remarks[r.id] = v),
+                      ),
                     ],
                   ),
                 ),

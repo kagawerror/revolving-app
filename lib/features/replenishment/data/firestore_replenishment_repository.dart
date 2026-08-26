@@ -132,14 +132,14 @@ class FirestoreReplenishmentRepository implements ReplenishmentRepository {
           return const Err(ValidationFailure(
               'Some selected requests are no longer available to replenish.'));
         }
+        if (item.remarks.trim().isEmpty) {
+          return const Err(ValidationFailure('A replenishment needs remarks.'));
+        }
         if (item.isPartial) {
           final c = item.amount.centavos;
           if (c <= 0 || c >= remaining) {
             return const Err(ValidationFailure(
                 'A partial amount must be more than zero and less than the remaining balance.'));
-          }
-          if (item.remarks.trim().isEmpty) {
-            return const Err(ValidationFailure('A partial replenishment needs remarks.'));
           }
           resolved.add(ReplenishmentItem(
               requestId: item.requestId,
@@ -152,7 +152,8 @@ class FirestoreReplenishmentRepository implements ReplenishmentRepository {
           resolved.add(ReplenishmentItem(
               requestId: item.requestId,
               isPartial: false,
-              amount: Money.fromCentavos(remaining)));
+              amount: Money.fromCentavos(remaining),
+              remarks: item.remarks.trim()));
           total += Money.fromCentavos(remaining);
         }
       }

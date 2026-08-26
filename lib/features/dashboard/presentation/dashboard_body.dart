@@ -649,14 +649,20 @@ class _RecentTile extends StatelessWidget {
         computeRequestBreakdown(request, pendingPartial: pendingPartial);
 
     final dateLine = recentDateLine(request);
+    // The Purpose field is a multiline TextFormField (see
+    // create_request_screen.dart), so `request.purpose` can itself contain
+    // `\n`. AppListTile's subtitle protocol treats every `\n` as a new line
+    // and keeps only the first `subtitleMaxLines` of them, so a multi-line
+    // purpose would push the date line off the end and hide it. Collapsing
+    // the purpose's own newlines here keeps it to exactly one segment —
+    // ellipsized on overflow — so the date line always survives as the
+    // second.
+    final notes = request.purpose.replaceAll(RegExp(r'\s*\n\s*'), ' ');
 
     return AppListTile(
       title: request.beneficiaryName,
-      subtitle: dateLine == null
-          ? request.purpose
-          : '${request.purpose}\n$dateLine',
-      // Two lines so the date line survives instead of being clipped away with
-      // everything after the '\n'.
+      subtitle: dateLine == null ? notes : '$notes\n$dateLine',
+      // Two lines: notes, then the date line.
       subtitleMaxLines: 2,
       onTap: () => showRequestDetailSheet(
         context,

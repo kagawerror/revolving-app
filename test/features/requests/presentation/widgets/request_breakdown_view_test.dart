@@ -24,6 +24,7 @@ LiquidationEntry _entry({
   bool isPartial = true,
   int centavos = 50000,
   LiquidationEntryStatus status = LiquidationEntryStatus.approved,
+  String remarks = '',
 }) =>
     LiquidationEntry(
       replenishmentId: replenishmentId,
@@ -31,6 +32,7 @@ LiquidationEntry _entry({
       isPartial: isPartial,
       amount: Money.fromCentavos(centavos),
       status: status,
+      remarks: remarks,
     );
 
 Future<void> _pump(
@@ -146,6 +148,33 @@ void main() {
       );
 
       expect(find.text('Partial · Mar 2, 2026 · rejected'), findsOneWidget);
+    });
+
+    testWidgets('an entry with remarks renders its note below the row',
+        (tester) async {
+      await _pump(
+        tester,
+        breakdown: _breakdown(),
+        entries: [
+          _entry(
+            date: DateTime(2026, 1, 5),
+            remarks: 'Receipt from Mercury Drug',
+          ),
+        ],
+      );
+
+      expect(find.text('Note: Receipt from Mercury Drug'), findsOneWidget);
+    });
+
+    testWidgets('an entry without remarks renders no note line',
+        (tester) async {
+      await _pump(
+        tester,
+        breakdown: _breakdown(),
+        entries: [_entry(date: DateTime(2026, 1, 5))],
+      );
+
+      expect(find.textContaining('Note:'), findsNothing);
     });
 
     testWidgets('an empty entry list renders the muted placeholder',
@@ -284,6 +313,29 @@ void main() {
       );
       // The stale lumped wording is gone.
       expect(spokenSummary(tester), isNot(contains('approved partial')));
+      handle.dispose();
+    });
+
+    testWidgets('narrates an entry\'s note when it has remarks',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pump(
+        tester,
+        breakdown: _breakdown(),
+        entries: [
+          _entry(
+            replenishmentId: 'rep1',
+            date: DateTime(2026, 1, 5),
+            centavos: 50000,
+            remarks: 'Receipt from Mercury Drug',
+          ),
+        ],
+      );
+
+      expect(
+        spokenSummary(tester),
+        contains('note: Receipt from Mercury Drug'),
+      );
       handle.dispose();
     });
 

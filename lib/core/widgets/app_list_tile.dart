@@ -21,9 +21,11 @@ class AppListTile extends StatelessWidget {
   final Widget? trailing;
   final VoidCallback? onTap;
 
-  /// Lines the subtitle may occupy before it ellipsizes. Defaults to 1; raise it
-  /// when the caller passes a multi-line subtitle (e.g. `'purpose\ndate'`),
-  /// which would otherwise have everything after the first `\n` clipped away.
+  /// Max `\n`-separated segments of the subtitle to render. Defaults to 1;
+  /// raise it when the caller passes a multi-line subtitle (e.g.
+  /// `'purpose\ndate'`). Each segment gets its own single-line budget and
+  /// ellipsizes independently, so a long first line (e.g. wrapping notes)
+  /// can never crowd a later line (e.g. a date) off the tile.
   final int subtitleMaxLines;
 
   @override
@@ -31,6 +33,9 @@ class AppListTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final sub = subtitle;
+    final subLines = sub == null || sub.isEmpty
+        ? const <String>[]
+        : sub.split('\n').take(subtitleMaxLines).toList();
 
     return Material(
       type: MaterialType.transparency,
@@ -63,12 +68,12 @@ class AppListTile extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (sub != null && sub.isNotEmpty)
+                      for (final line in subLines)
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
                           child: Text(
-                            sub,
-                            maxLines: subtitleMaxLines,
+                            line,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.bodySmall?.copyWith(
                               color: scheme.onSurfaceVariant,
