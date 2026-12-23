@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:equatable/equatable.dart';
 
 import '../../../core/money/money.dart';
+import 'removed_file.dart';
 import 'request_status.dart';
 
 class FundRequest extends Equatable {
@@ -79,6 +80,10 @@ class FundRequest extends Equatable {
   /// backfilling once a connection returns. Null when no image is pending.
   final String? pendingImageRef;
 
+  /// Files an admin permanently removed, with who, when and why. Written only by
+  /// the relay, so never set by [toCreateMap]. Empty on most requests.
+  final Map<RequestFile, RemovedFile> removedFiles;
+
   const FundRequest({
     required this.id,
     required this.companyId,
@@ -105,7 +110,25 @@ class FundRequest extends Equatable {
     this.rejectedByUid,
     this.rejectedAt,
     this.pendingImageRef,
+    this.removedFiles = const {},
   });
+
+  String urlOf(RequestFile file) => switch (file) {
+        RequestFile.requestPhoto => proofImageUrl,
+        RequestFile.releaseProof => releaseProofUrl,
+        RequestFile.signature => releaseSignatureUrl,
+      };
+
+  /// Whether [file] was permanently removed (not merely started).
+  bool isRemoved(RequestFile file) =>
+      removedFiles[file]?.isPending == false;
+
+  /// Whether [file] can be removed now. Not while an upload is waiting to sync:
+  /// it could still land after the removal.
+  bool canRemove(RequestFile file) =>
+      urlOf(file).isNotEmpty &&
+      !isAwaitingSync &&
+      (pendingImageRef ?? '').isEmpty;
 
   bool get hasProof => proofImageUrl.isNotEmpty;
   bool get hasReleaseProof => releaseProofUrl.isNotEmpty;
@@ -168,6 +191,7 @@ class FundRequest extends Equatable {
         rejectedByUid: m['rejectedByUid'] as String?,
         rejectedAt: (m['rejectedAt'] as Timestamp?)?.toDate(),
         pendingImageRef: m['pendingImageRef'] as String?,
+        removedFiles: RemovedFile.mapFrom(m['removedFiles']),
       );
 
   Map<String, dynamic> toCreateMap() => {
@@ -214,6 +238,7 @@ class FundRequest extends Equatable {
     String? rejectedByUid,
     DateTime? rejectedAt,
     String? pendingImageRef,
+    Map<RequestFile, RemovedFile>? removedFiles,
   }) =>
       FundRequest(
         id: id ?? this.id,
@@ -241,6 +266,7 @@ class FundRequest extends Equatable {
         rejectedByUid: rejectedByUid ?? this.rejectedByUid,
         rejectedAt: rejectedAt ?? this.rejectedAt,
         pendingImageRef: pendingImageRef ?? this.pendingImageRef,
+        removedFiles: removedFiles ?? this.removedFiles,
       );
 
   @override
@@ -252,5 +278,6 @@ class FundRequest extends Equatable {
         releaseState, clientReleaseId,
         disputedReason, disputedByUid, disputedAt,
         rejectedReason, rejectedByUid, rejectedAt, pendingImageRef,
+        removedFiles,
       ];
 }

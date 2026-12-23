@@ -1,7 +1,7 @@
 # Admin can permanently remove files from a request
 
 **Date:** 2026-12-23
-**Status:** Awaiting approval
+**Status:** Approved and implemented; not deployed
 **Size:** Small change (irreversible and removes evidence, so fully tested)
 
 ## Why

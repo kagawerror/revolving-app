@@ -116,6 +116,12 @@ Features:
   synced.
 - **Aging**: how long a spend has been waiting to be replenished. 0–30 days is green,
   31–60 amber, 61 and over red.
+- **Remove a file** (admin only, any status): permanently deletes the request photo,
+  release proof photo or signature, with a required reason. The admin relay checks the
+  role, records the trail in the request's `removedFiles`, deletes the file from
+  Cloudinary, then clears the link and adds a `fileRemoved` history entry. Everyone who can
+  open the request sees who removed it, when and why. No replacement can be uploaded, and
+  an unfinished removal can be retried. Hidden until `ADMIN_RELAY_URL` is set.
 - **Request detail**: full breakdown, including each liquidation as its own row.
 
 ## 5. Replenishment — `lib/features/replenishment`

@@ -8,15 +8,17 @@ import '../../../../core/widgets/status_pill.dart';
 import '../../../../core/widgets/surface_card.dart';
 import '../../../replenishment/presentation/replenishment_providers.dart';
 import '../../domain/fund_request.dart';
+import '../../domain/removed_file.dart';
 import '../../domain/request_breakdown.dart';
 import '../request_status_visual.dart';
 import 'release_signature_tile.dart';
 import 'request_breakdown_view.dart';
+import 'request_file_controls.dart';
 
 /// Opens the read-only [FundRequest] detail sheet — the "glance" view shown
 /// when a recent-activity row on the dashboard is tapped.
 ///
-/// This is intentionally action-free: it shows the same content as
+/// This is action-free except for an admin's "Remove file" button: it shows the same content as
 /// [RequestDetailScreen] (proof photo, release proof, recipient signature,
 /// partial-liquidation breakdown) but carries no approve/reject/release
 /// buttons. Dismiss by dragging down, tapping the scrim, or the close button.
@@ -125,7 +127,10 @@ class _RequestDetailSheet extends ConsumerWidget {
                       // shown — even a just-created request has this, and the
                       // fallback keeps the minimal case looking intentional.
                       const SizedBox(height: AppTokens.lg),
-                      _ProofHero(request: request),
+                      if (!request.isRemoved(RequestFile.requestPhoto))
+                        _ProofHero(request: request),
+                      RequestFileControls(
+                          request: request, file: RequestFile.requestPhoto),
 
                       // Release artefacts. Both self-hide on empty URLs, so an
                       // unreleased/legacy request renders nothing here.
@@ -133,12 +138,16 @@ class _RequestDetailSheet extends ConsumerWidget {
                         const SizedBox(height: AppTokens.lg),
                         ReleaseProofTile(proofUrl: request.releaseProofUrl),
                       ],
+                      RequestFileControls(
+                          request: request, file: RequestFile.releaseProof),
                       if (request.hasReleaseSignature) ...[
                         const SizedBox(height: AppTokens.lg),
                         ReleaseSignatureTile(
                           signatureUrl: request.releaseSignatureUrl,
                         ),
                       ],
+                      RequestFileControls(
+                          request: request, file: RequestFile.signature),
 
                       // Partial-liquidation / dispute-return breakdown — only when present.
                       if (breakdown.hasDeductions) ...[

@@ -164,6 +164,16 @@ service cloud.firestore {
     // Cash a dispute has already returned to the fund for this request.
     function returnedOf(data) { return data.get('returnedCentavos', 0); }
 
+    // Files an admin permanently removed. Only the relay (a service account,
+    // which bypasses these rules) writes `removedFiles`, so the trail cannot be
+    // forged, and a removed file's field can never be filled again.
+    function keepsRemovedFiles() {
+      return (!('removedFiles' in resource.data) && !('removedFiles' in request.resource.data))
+        || (request.resource.data.get('removedFiles', {}) == resource.data.get('removedFiles', {})
+          && !request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(resource.data.removedFiles.keys()));
+    }
+
     // Whether [fundId]'s balance rises by exactly [amount] in this commit.
     function fundCredited(fundId, amount) {
       return getAfter(/databases/$(database)/documents/funds/$(fundId)).data.availableBalanceCentavos
@@ -180,7 +190,8 @@ service cloud.firestore {
       // The offline-create image backfill is enforced by the CREATE IMAGE
       // BACKFILL clause in the `update` block below (created->created changing
       // only proofImageUrl/pendingImageRef, requiring a real proof URL).
-      allow create: if returnedOf(request.resource.data) == 0 && ((isIncharge()
+      allow create: if returnedOf(request.resource.data) == 0
+        && !('removedFiles' in request.resource.data) && ((isIncharge()
           && request.resource.data.companyId in myCompanyIds()
           && request.resource.data.createdByUid == request.auth.uid
           && request.resource.data.status == 'created'
@@ -214,6 +225,7 @@ service cloud.firestore {
         && ((resource.data.status != 'disputed'
               && request.resource.data.status == 'disputed')
             || returnedOf(request.resource.data) == returnedOf(resource.data))
+        && keepsRemovedFiles()
         && (
         // CREATE IMAGE BACKFILL: fills the deferred create proof photo for an
         // offline-created request. The request may since have moved on (a doc

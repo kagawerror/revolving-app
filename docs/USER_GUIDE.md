@@ -75,6 +75,7 @@ An approver reviews the replenishment report and signs off. The fund's **balance
 - ✅ **Set up companies and funds** with the correct starting budget.
 - ✅ **Create user accounts** and assign the right role — role decides what each person can do and see.
 - ✅ **Reset passwords** when users are locked out (handled via email reset).
+- ⚠️ **Removing a file is permanent.** You can delete a request's photo, release proof or signature at any stage, but it cannot be undone or replaced. Your name, the date and your reason stay on the request for everyone who can open it.
 - ⚠️ A user's data is **scoped to their company** — people only see their own company's funds and requests.
 
 ### General Rules (built into the app)
@@ -95,3 +96,4 @@ An approver reviews the replenishment report and signs off. The fund's **balance
 | Ask for the fund to be topped up | Incharge | Replenishment |
 | Sign off a top-up | Approver | Replenishment |
 | Add a company / fund / user | Admin | Admin panel |
+| Permanently delete an attached file | Admin | Open the request → Remove file |

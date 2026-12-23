@@ -1,6 +1,6 @@
 # Relay (Cloudflare Worker)
 
-A tiny, free Cloudflare Worker with two routes:
+A tiny, free Cloudflare Worker with three routes:
 
 - `POST /` — **push relay**: holds the OneSignal **REST API key** and turns app
   requests into tag-filtered OneSignal pushes. The app's `HttpPushSender` POSTs
@@ -11,6 +11,9 @@ A tiny, free Cloudflare Worker with two routes:
   caller's `admin` role server-side, then uses a Firebase **service account** to
   set an arbitrary user's password via the Identity Toolkit. See
   [Admin set-password endpoint](#admin-set-password-endpoint).
+- `POST /admin/remove-request-file` — **admin file removal**: permanently deletes
+  one file attached to a request and records who did it and why. See
+  [Admin remove-request-file endpoint](#admin-remove-request-file-endpoint).
 
 This directory is **not** part of the Flutter build — it deploys separately to
 Cloudflare's free Workers tier (100k requests/day). The OneSignal REST key and
@@ -236,3 +239,45 @@ If the SA JSON leaks (or on a routine schedule):
    `FB_PROJECT_ID` if it changed), then `wrangler deploy`.
 3. In Google Cloud IAM, **delete/disable the old key** for that SA so the leaked
    credential can no longer mint tokens.
+
+---
+
+## Admin remove-request-file endpoint
+
+`POST /admin/remove-request-file` permanently deletes one file attached to a
+request. It uses the same sign-in and admin-role checks, and the same three `FB_*`
+secrets, as set-password. It also needs:
+
+```sh
+wrangler secret put CLOUDINARY_CLOUD_NAME   # must match the cloud the app uploads to
+wrangler secret put CLOUDINARY_API_KEY
+wrangler secret put CLOUDINARY_API_SECRET   # never put this in the app or its .env
+```
+
+Request (`field` is `proofImageUrl`, `releaseProofUrl` or `releaseSignatureUrl`;
+`reason` is 5 to 500 characters):
+
+```
+POST /admin/remove-request-file
+Authorization: Bearer <admin Firebase ID token>
+Content-Type: application/json
+
+{ "requestId": "<id>", "field": "proofImageUrl", "reason": "Wrong attachment" }
+```
+
+It records the trail as `pending`, deletes the file, then clears the link. If a step
+fails, send the same request again: the original reason and admin are kept, and
+repeating a finished removal changes nothing.
+
+| Status | `error`                                    | When                                                     |
+| ------ | ------------------------------------------ | -------------------------------------------------------- |
+| `200`  |                                            | The file is gone and the trail is recorded.              |
+| `400`  | `bad_input`                                | Invalid id, field or reason.                             |
+| `401`  | `unauthorized`                             | Missing or invalid ID token.                             |
+| `403`  | `forbidden`                                | Caller is not an admin.                                  |
+| `404`  | `not_found`                                | No such request, or it has no such file.                 |
+| `409`  | `not_synced`, `changed`, `unsupported_file` | Upload still waiting; request just edited; file is not in our Cloudinary cloud. |
+| `502`  | `file_host_failed`                         | Cloudinary did not delete the file. Retry.               |
+| `500`  | `server_error`                             | Misconfiguration or another upstream failure.            |
+
+If backups are enabled in the Cloudinary account, a backup copy may survive.

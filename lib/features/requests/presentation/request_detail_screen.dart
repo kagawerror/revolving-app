@@ -12,6 +12,7 @@ import '../../auth/presentation/auth_providers.dart';
 import '../../replenishment/presentation/replenishment_providers.dart';
 import '../../sync/presentation/sync_providers.dart';
 import '../domain/fund_request.dart';
+import '../domain/removed_file.dart';
 import '../domain/request_breakdown.dart';
 import '../domain/request_status.dart';
 import 'conflict_worklist_body.dart';
@@ -21,6 +22,7 @@ import 'request_status_visual.dart';
 import 'widgets/reject_request_sheet.dart';
 import 'widgets/release_signature_tile.dart';
 import 'widgets/request_breakdown_view.dart';
+import 'widgets/request_file_controls.dart';
 
 class RequestDetailScreen extends ConsumerWidget {
   final FundRequest request;
@@ -172,10 +174,12 @@ class RequestDetailScreen extends ConsumerWidget {
         padding: const EdgeInsets.all(AppTokens.lg),
         children: [
           // Hero proof image with loading + error placeholders.
-          _ProofHero(request: request)
-              .animate()
-              .fadeIn(duration: 280.ms)
-              .moveY(begin: 8, end: 0, duration: 280.ms),
+          if (!request.isRemoved(RequestFile.requestPhoto))
+            _ProofHero(request: request)
+                .animate()
+                .fadeIn(duration: 280.ms)
+                .moveY(begin: 8, end: 0, duration: 280.ms),
+          RequestFileControls(request: request, file: RequestFile.requestPhoto),
           // Release proof photo + recipient signature captured at release
           // (proof reads first, then sign). Both self-hide when empty —
           // legacy/unreleased requests show nothing.
@@ -185,12 +189,14 @@ class RequestDetailScreen extends ConsumerWidget {
                 .animate()
                 .fadeIn(delay: 40.ms, duration: 280.ms),
           ],
+          RequestFileControls(request: request, file: RequestFile.releaseProof),
           if (request.hasReleaseSignature) ...[
             const SizedBox(height: AppTokens.lg),
             ReleaseSignatureTile(signatureUrl: request.releaseSignatureUrl)
                 .animate()
                 .fadeIn(delay: 60.ms, duration: 280.ms),
           ],
+          RequestFileControls(request: request, file: RequestFile.signature),
           // Offline release captured on this device, not yet synced: the proof
           // + signature images live locally and upload on reconnect. Explain
           // WHY the artefacts are missing rather than showing empty frames.

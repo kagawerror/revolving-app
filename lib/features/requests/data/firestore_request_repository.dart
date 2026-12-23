@@ -15,6 +15,7 @@ import '../../sync/domain/release_reconcile.dart';
 import '../../sync/domain/release_sync_result.dart';
 import '../domain/dispute_math.dart';
 import '../domain/fund_request.dart';
+import '../domain/removed_file.dart';
 import '../domain/release_math.dart';
 import '../domain/release_preconditions.dart';
 import '../domain/request_repository.dart';
@@ -413,9 +414,15 @@ class FirestoreRequestRepository implements RequestRepository {
         if (releaseState == 'serverConfirmed') {
           final currentProof = (data['releaseProofUrl'] ?? '') as String;
           final currentSig = (data['releaseSignatureUrl'] ?? '') as String;
+          // A file an admin removed stays removed; the rules reject a refill.
+          final removed = RemovedFile.mapFrom(data['removedFiles']);
           final backfill = <String, dynamic>{};
-          if (currentProof.isEmpty) backfill['releaseProofUrl'] = releaseProofUrl;
-          if (currentSig.isEmpty) {
+          if (currentProof.isEmpty &&
+              !removed.containsKey(RequestFile.releaseProof)) {
+            backfill['releaseProofUrl'] = releaseProofUrl;
+          }
+          if (currentSig.isEmpty &&
+              !removed.containsKey(RequestFile.signature)) {
             backfill['releaseSignatureUrl'] = releaseSignatureUrl;
           }
           if ((data['pendingImageRef'] as String?)?.isNotEmpty ?? false) {
@@ -562,6 +569,11 @@ class FirestoreRequestRepository implements RequestRepository {
         // re-attempt a write the rule now rejects for a non-empty proofImageUrl.
         final current = (snap.data()?['proofImageUrl'] ?? '') as String;
         if (current.isNotEmpty) return;
+        // An admin removed this photo: finish cleanly without refilling it.
+        if (RemovedFile.mapFrom(snap.data()?['removedFiles'])
+            .containsKey(RequestFile.requestPhoto)) {
+          return;
+        }
         tx.update(ref, {
           'proofImageUrl': proofImageUrl,
           'pendingImageRef': '',

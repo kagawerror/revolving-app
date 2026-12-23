@@ -11,6 +11,7 @@ import '../../../core/widgets/status_pill.dart';
 import '../../../core/widgets/surface_card.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../domain/fund_request.dart';
+import '../domain/removed_file.dart';
 import '../domain/request_status.dart';
 import 'conflict_worklist_providers.dart';
 import 'request_detail_screen.dart';
@@ -245,6 +246,7 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
               Expanded(
                 child: _ArtefactThumb(
                   url: r.releaseProofUrl,
+                  removed: r.isRemoved(RequestFile.releaseProof),
                   label: 'Release photo',
                   icon: Icons.photo_camera_rounded,
                   onWhite: false,
@@ -254,6 +256,7 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
               Expanded(
                 child: _ArtefactThumb(
                   url: r.releaseSignatureUrl,
+                  removed: r.isRemoved(RequestFile.signature),
                   label: 'Signature',
                   icon: Icons.draw_rounded,
                   onWhite: true,
@@ -314,12 +317,16 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
 class _ArtefactThumb extends StatelessWidget {
   const _ArtefactThumb({
     required this.url,
+    required this.removed,
     required this.label,
     required this.icon,
     required this.onWhite,
   });
 
   final String url;
+
+  /// An admin permanently removed this file, so it is not waiting to sync.
+  final bool removed;
   final String label;
   final IconData icon;
   final bool onWhite;
@@ -355,16 +362,19 @@ class _ArtefactThumb extends StatelessWidget {
         const SizedBox(height: AppTokens.xs),
         if (url.isEmpty)
           Semantics(
-            label: '$label not yet synced',
+            label: removed ? '$label removed' : '$label not yet synced',
             child: frame(
               Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.cloud_off_rounded,
+                    Icon(
+                        removed
+                            ? Icons.delete_forever_rounded
+                            : Icons.cloud_off_rounded,
                         size: 20, color: scheme.onSurfaceVariant),
                     const SizedBox(height: 2),
-                    Text('Pending sync',
+                    Text(removed ? 'File removed' : 'Pending sync',
                         style: textTheme.labelSmall
                             ?.copyWith(color: scheme.onSurfaceVariant)),
                   ],
