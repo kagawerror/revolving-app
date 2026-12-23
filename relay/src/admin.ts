@@ -178,14 +178,14 @@ export function parseSetPasswordInput(raw: unknown): SetPasswordInput | null {
 // JSON response helpers
 // ---------------------------------------------------------------------------
 
-function json(status: number, body: Record<string, unknown>): Response {
+export function json(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json' },
   });
 }
 
-const errResp = (status: number, code: string) => json(status, { error: code });
+export const errResp = (status: number, code: string) => json(status, { error: code });
 
 // ---------------------------------------------------------------------------
 // JWKS fetch + cache (Google secure-token public keys)
@@ -361,7 +361,7 @@ async function importSaKey(env: AdminEnv): Promise<CryptoKey> {
  */
 export type SaTokenMinter = (env: AdminEnv) => Promise<string | null>;
 
-async function mintSaAccessToken(env: AdminEnv): Promise<string | null> {
+export async function mintSaAccessToken(env: AdminEnv): Promise<string | null> {
   const now = Math.floor(Date.now() / 1000);
   if (saTokenCache && saTokenCache.expiresAt > Date.now()) {
     return saTokenCache.token;
@@ -428,11 +428,12 @@ async function mintSaAccessToken(env: AdminEnv): Promise<string | null> {
 // Firestore role re-read (server-side authorization)
 // ---------------------------------------------------------------------------
 
-async function fetchCallerRole(
+/** The caller's `users/{uid}` document, or `null` if it cannot be read. */
+export async function fetchCallerDoc(
   env: AdminEnv,
   accessToken: string,
   callerUid: string,
-): Promise<string | null> {
+): Promise<unknown> {
   const url = `https://firestore.googleapis.com/v1/projects/${env.FB_PROJECT_ID}/databases/(default)/documents/users/${encodeURIComponent(
     callerUid,
   )}`;
@@ -440,8 +441,7 @@ async function fetchCallerRole(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!resp.ok) return null; // missing doc (404) or any error -> not authorized
-  const doc = await resp.json();
-  return parseFirestoreRole(doc);
+  return resp.json();
 }
 
 // ---------------------------------------------------------------------------
@@ -475,28 +475,14 @@ async function setPasswordUpstream(
 // ---------------------------------------------------------------------------
 
 /**
- * Handle `POST /admin/set-password`. The router has already matched the path.
- * Method enforcement (405) is handled here too for safety.
- *
- * `verify` and `mintToken` default to the real {@link verifyIdToken} (full
- * RS256 + claim verification) and {@link mintSaAccessToken}. They are
- * injectable seams used ONLY by unit tests to drive the downstream gates
- * (admin re-check, upstream call ordering) without forging an RS256 signature
- * or importing a real PKCS8 key. Production callers (see `index.ts`) pass two
- * args and therefore always get the real implementations. This does not weaken
- * production verification.
+ * Verify the request's Firebase ID token. Returns the caller uid, or the error
+ * response to send. Authentication only: the caller's role is checked separately.
  */
-export async function handleSetPassword(
+export async function authenticateCaller(
   req: Request,
   env: AdminEnv,
-  verify: IdTokenVerifier = verifyIdToken,
-  mintToken: SaTokenMinter = mintSaAccessToken,
-): Promise<Response> {
-  if (req.method !== 'POST') {
-    return new Response('Method not allowed', { status: 405 });
-  }
-
-  // --- Step 1: verify the caller's Firebase ID token ---------------------
+  verify: IdTokenVerifier,
+): Promise<string | Response> {
   const authHeader = req.headers.get('authorization') ?? '';
   const m = /^Bearer\s+(.+)$/i.exec(authHeader);
   if (!m) return errResp(401, 'unauthorized');
@@ -519,6 +505,34 @@ export async function handleSetPassword(
     return errResp(401, 'unauthorized');
   }
   if (!callerUid) return errResp(401, 'unauthorized');
+  return callerUid;
+}
+
+/**
+ * Handle `POST /admin/set-password`. The router has already matched the path.
+ * Method enforcement (405) is handled here too for safety.
+ *
+ * `verify` and `mintToken` default to the real {@link verifyIdToken} (full
+ * RS256 + claim verification) and {@link mintSaAccessToken}. They are
+ * injectable seams used ONLY by unit tests to drive the downstream gates
+ * (admin re-check, upstream call ordering) without forging an RS256 signature
+ * or importing a real PKCS8 key. Production callers (see `index.ts`) pass two
+ * args and therefore always get the real implementations. This does not weaken
+ * production verification.
+ */
+export async function handleSetPassword(
+  req: Request,
+  env: AdminEnv,
+  verify: IdTokenVerifier = verifyIdToken,
+  mintToken: SaTokenMinter = mintSaAccessToken,
+): Promise<Response> {
+  if (req.method !== 'POST') {
+    return new Response('Method not allowed', { status: 405 });
+  }
+
+  // --- Step 1: verify the caller's Firebase ID token ---------------------
+  const callerUid = await authenticateCaller(req, env, verify);
+  if (callerUid instanceof Response) return callerUid;
 
   // --- Step 5: validate input (before any upstream call) -----------------
   let parsed: SetPasswordInput | null;
@@ -537,7 +551,7 @@ export async function handleSetPassword(
   // --- Step 2: re-check the caller's role server-side --------------------
   let role: string | null;
   try {
-    role = await fetchCallerRole(env, accessToken, callerUid);
+    role = parseFirestoreRole(await fetchCallerDoc(env, accessToken, callerUid));
   } catch (e) {
     console.error('role_read_exception', (e as Error)?.name ?? 'error');
     return errResp(500, 'server_error');

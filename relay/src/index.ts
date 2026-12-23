@@ -1,13 +1,16 @@
-// Free Cloudflare Worker. Two routes:
+// Free Cloudflare Worker. Three routes:
 //   POST /                    -> OneSignal push relay (unchanged).
 //   POST /admin/set-password  -> admin-only password set (see admin.ts).
+//   POST /admin/remove-request-file -> admin-only hard delete (see remove_file.ts).
 // Secrets (wrangler secret put):
 //   ONESIGNAL_APP_ID, ONESIGNAL_REST_KEY, RELAY_TOKEN (optional, push pre-filter)
-//   FB_PROJECT_ID, FB_CLIENT_EMAIL, FB_PRIVATE_KEY (admin route service account)
+//   FB_PROJECT_ID, FB_CLIENT_EMAIL, FB_PRIVATE_KEY (admin routes service account)
+//   CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET (file removal)
 
-import { AdminEnv, handleSetPassword } from './admin';
+import { handleSetPassword } from './admin';
+import { handleRemoveRequestFile, type RemoveFileEnv } from './remove_file';
 
-export interface Env extends AdminEnv {
+export interface Env extends RemoveFileEnv {
   ONESIGNAL_APP_ID: string;
   ONESIGNAL_REST_KEY: string;
   RELAY_TOKEN?: string;
@@ -74,6 +77,10 @@ export default {
     // so no Access-Control-Allow-Origin is emitted here intentionally.
     if (pathname === '/admin/set-password') {
       return handleSetPassword(req, env);
+    }
+
+    if (pathname === '/admin/remove-request-file') {
+      return handleRemoveRequestFile(req, env);
     }
 
     // Existing push relay stays at root, behavior unchanged.
