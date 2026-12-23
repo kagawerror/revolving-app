@@ -26,6 +26,23 @@ void main() {
     expect(r.remaining.centavos, 250000);
   });
 
+  test('canReplenish needs outstanding cash the fund was actually debited for',
+      () {
+    FundRequest r(Map<String, dynamic> extra) => FundRequest.fromMap('r1', {
+          'amountCentavos': 400000,
+          'status': 'released',
+          ...extra,
+        });
+    expect(r({}).canReplenish, isTrue);
+    expect(r({'releaseState': 'serverConfirmed'}).canReplenish, isTrue);
+    expect(r({'status': 'disputed'}).canReplenish, isTrue);
+    expect(r({'releaseState': 'localPending'}).canReplenish, isFalse);
+    expect(r({'replenishedCentavos': 400000}).canReplenish, isFalse);
+    expect(r({'status': 'disputed', 'returnedCentavos': 400000}).canReplenish,
+        isFalse);
+    expect(r({'status': 'created'}).canReplenish, isFalse);
+  });
+
   test('toCreateMap writes replenishedCentavos: 0', () {
     final r = FundRequest(
       id: 'r1', companyId: 'c1', fundId: 'f1', createdByUid: 'inc',

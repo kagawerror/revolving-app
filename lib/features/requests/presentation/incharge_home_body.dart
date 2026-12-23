@@ -289,7 +289,7 @@ class _FundSectionState extends ConsumerState<_FundSection> {
       // approver yet still owed back to the fund, so all replenishable statuses
       // belong in the sheet — not just `released`.
       final releasable = all
-          .where((r) => r.status.isReplenishable && r.remaining.centavos > 0)
+          .where((r) => r.canReplenish)
           .toList();
       if (!mounted) return;
       final ok = await showModalBottomSheet<bool>(

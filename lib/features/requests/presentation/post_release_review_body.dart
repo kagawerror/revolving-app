@@ -261,7 +261,15 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
               ),
             ],
           ),
-          if (canDecide) ...[
+          if (canDecide && r.isAwaitingSync) ...[
+            const SizedBox(height: AppTokens.md),
+            Text(
+              'Waiting for this release to sync. '
+              'You can review it once it has.',
+              style: textTheme.bodyMedium
+                  ?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ] else if (canDecide) ...[
             const SizedBox(height: AppTokens.md),
             Row(
               children: [
@@ -277,22 +285,19 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
                     label: const Text('Acknowledge'),
                   ),
                 ),
-                // Nothing to return until an offline release has synced.
-                if (r.releaseState != 'localPending') ...[
-                  const SizedBox(width: AppTokens.md),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _busy ? null : _dispute,
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(64, 52),
-                        foregroundColor: scheme.error,
-                        side: BorderSide(color: scheme.error),
-                      ),
-                      icon: const Icon(Icons.report_problem_rounded, size: 18),
-                      label: const Text('Dispute'),
+                const SizedBox(width: AppTokens.md),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : _dispute,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(64, 52),
+                      foregroundColor: scheme.error,
+                      side: BorderSide(color: scheme.error),
                     ),
+                    icon: const Icon(Icons.report_problem_rounded, size: 18),
+                    label: const Text('Dispute'),
                   ),
-                ],
+                ),
               ],
             ),
           ],

@@ -106,7 +106,7 @@ Features:
 - **Dispute**: one transaction marks the request `disputed`, credits its unreplenished
   amount to the fund, and records it as `returnedCentavos`. The request can no longer be
   replenished; a valid spend goes in as a new request. A release that has not synced yet
-  cannot be disputed. Requests disputed before this existed have no `returnedCentavos`
+  cannot be acknowledged, disputed or replenished. Requests disputed before this existed have no `returnedCentavos`
   and stay replenishable.
 - **Approver inbox** (`/approvals`, `/approvals/review`): acknowledge or dispute released
   spends.

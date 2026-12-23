@@ -154,11 +154,12 @@ void main() {
     });
   }
 
-  testWidgets('an unsynced release can be acknowledged but not disputed',
+  testWidgets('an unsynced release cannot be acknowledged or disputed yet',
       (tester) async {
     await pumpDetail(tester, _MockRepo(),
         request: _released(releaseState: 'localPending'));
-    expect(find.widgetWithText(FilledButton, 'Acknowledge'), findsOneWidget);
+    expect(find.text('Release pending sync'), findsOneWidget);
+    expect(find.text('Acknowledge'), findsNothing);
     expect(find.text('Dispute'), findsNothing);
   });
 
@@ -200,10 +201,15 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('hides Dispute for an unsynced release', (tester) async {
+    testWidgets('explains why an unsynced release cannot be reviewed yet',
+        (tester) async {
       await pumpList(
           tester, _MockRepo(), _released(releaseState: 'localPending'));
-      expect(find.text('Acknowledge'), findsOneWidget);
+      expect(
+          find.text('Waiting for this release to sync. '
+              'You can review it once it has.'),
+          findsOneWidget);
+      expect(find.text('Acknowledge'), findsNothing);
       expect(find.text('Dispute'), findsNothing);
     });
 

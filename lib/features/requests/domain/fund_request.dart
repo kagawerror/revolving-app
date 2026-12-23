@@ -122,6 +122,16 @@ class FundRequest extends Equatable {
   /// (amount − replenished − returned).
   Money get remaining => amount - replenished - returned;
 
+  /// An offline release the server has not confirmed. The fund is debited only on
+  /// confirmation, and confirming requires the request to still be `released`, so
+  /// nothing may review, return or replenish it before then: that would credit
+  /// the fund for cash it never deducted.
+  bool get isAwaitingSync => releaseState == 'localPending';
+
+  /// Whether the incharge can include this request in a replenishment.
+  bool get canReplenish =>
+      status.isReplenishable && !isAwaitingSync && remaining.centavos > 0;
+
   /// Whether this request still belongs in the incharge's active per-fund list.
   /// Fully-finished outcomes — `replenished` (reconciled), `rejected`, and
   /// disputed releases whose cash was returned — are

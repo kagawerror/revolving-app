@@ -702,6 +702,7 @@ class FirestoreRequestRepository implements RequestRepository {
           'approverDecisionAt': FieldValue.serverTimestamp(),
         },
         failureMessage: 'Could not acknowledge the release.',
+        requireSynced: true,
         stageNotification: (tx) => _stageRequestNotification(
           tx,
           companyId: request.companyId,
@@ -747,12 +748,7 @@ class FirestoreRequestRepository implements RequestRepository {
         if (!current.status.canTransitionTo(RequestStatus.disputed)) {
           throw StateError('This request was already updated by someone else.');
         }
-        // The fund is only debited when an offline release is confirmed, so
-        // there is nothing to give back yet.
-        if (current.releaseState == 'localPending') {
-          throw StateError(
-              'This release has not synced yet. Try again once it has.');
-        }
+        _ensureSynced(current);
         final fundSnap = await tx.get(_fundRef(current.fundId));
         if (!fundSnap.exists) throw StateError('Fund not found.');
         final outcome = computeDisputeReturn(
@@ -908,6 +904,14 @@ class FirestoreRequestRepository implements RequestRepository {
     );
   }
 
+  /// See [FundRequest.isAwaitingSync].
+  static void _ensureSynced(FundRequest current) {
+    if (current.isAwaitingSync) {
+      throw StateError(
+          'This release has not synced yet. Try again once it has.');
+    }
+  }
+
   /// Money-free guarded transition: re-reads + re-validates the status inside a
   /// transaction (concurrent-edit guard), writes the new status plus any
   /// [extraUpdate] fields, and appends a history event. Used by post-hoc
@@ -919,6 +923,7 @@ class FirestoreRequestRepository implements RequestRepository {
     String? note,
     Map<String, dynamic> extraUpdate = const {},
     required String failureMessage,
+    bool requireSynced = false,
     _RequestAlert? Function(Transaction tx)? stageNotification,
   }) async {
     if (!request.status.canTransitionTo(to)) {
@@ -936,6 +941,9 @@ class FirestoreRequestRepository implements RequestRepository {
         final current = RequestStatus.fromName(snap.data()!['status'] as String?);
         if (!current.canTransitionTo(to)) {
           throw StateError('This request was already updated by someone else.');
+        }
+        if (requireSynced) {
+          _ensureSynced(FundRequest.fromMap(snap.id, snap.data()!));
         }
         tx.update(ref, {'status': to.name, ...extraUpdate});
         final historyRef = ref.collection('history').doc();

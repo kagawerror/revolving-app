@@ -90,6 +90,37 @@ void main() {
     });
   });
 
+  test('acknowledge is blocked until the release has synced, so the sync can '
+      'still debit the fund', () async {
+    await seedFund();
+    final req = await seedRequest('released',
+        releaseProofUrl: '', releaseSignatureUrl: '', clientReleaseId: 'k1');
+    final doc = fake.collection('requests').doc('r1');
+    await doc.update({'releaseState': 'localPending'});
+
+    final early =
+        await repo.acknowledgePostRelease(request: req, actorUid: 'a');
+
+    expect((early.failureOrNull as ValidationFailure).message,
+        'This release has not synced yet. Try again once it has.');
+    expect((await doc.get()).data()!['status'], 'released');
+    expect(await history(), isEmpty);
+    expect((await fake.collection('notifications').get()).docs, isEmpty);
+
+    // The sync completes and debits; acknowledging then works.
+    await repo.confirmPendingRelease(
+      request: req,
+      clientReleaseId: 'k1',
+      releaseProofUrl: 'https://img/p.jpg',
+      releaseSignatureUrl: 'https://img/s.png',
+      actorUid: 'u1',
+    );
+    expect(await fundBalance(), 300000);
+    final late = await repo.acknowledgePostRelease(request: req, actorUid: 'a');
+    expect(late.isOk, isTrue);
+    expect(await fundBalance(), 300000);
+  });
+
   group('dispute', () {
     Future<Map<String, dynamic>> request() async =>
         (await fake.collection('requests').doc('r1').get()).data()!;

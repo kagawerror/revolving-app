@@ -15,6 +15,11 @@ import '../domain/replenishment_fill.dart';
 import '../domain/replenishment_status.dart';
 import '../domain/replenishment_repository.dart';
 
+/// An unsynced offline release has not been debited yet, so replenishing it
+/// would credit the fund for cash it never deducted.
+const _unsyncedMessage =
+    'A selected release has not synced yet. Try again once it has.';
+
 class FirestoreReplenishmentRepository implements ReplenishmentRepository {
   final FirebaseFirestore _db;
   final PushSender _push;
@@ -112,6 +117,7 @@ class FirestoreReplenishmentRepository implements ReplenishmentRepository {
           .where('fundId', isEqualTo: fundId)
           .get();
       final remainingById = <String, int>{};
+      final unsyncedIds = <String>{};
       for (final d in snap.docs) {
         if (d.data()['replenishmentId'] != null) continue;
         if (!RequestStatus.fromName(d.data()['status'] as String?)
@@ -122,12 +128,19 @@ class FirestoreReplenishmentRepository implements ReplenishmentRepository {
         final repl = (d.data()['replenishedCentavos'] ?? 0) as int;
         final returned = (d.data()['returnedCentavos'] ?? 0) as int;
         final remaining = amount - repl - returned;
+        if (d.data()['releaseState'] == 'localPending') {
+          unsyncedIds.add(d.id);
+          continue;
+        }
         if (remaining > 0) remainingById[d.id] = remaining;
       }
       // Validate each item and recompute amounts.
       final resolved = <ReplenishmentItem>[];
       var total = Money.zero;
       for (final item in items) {
+        if (unsyncedIds.contains(item.requestId)) {
+          return const Err(ValidationFailure(_unsyncedMessage));
+        }
         final remaining = remainingById[item.requestId];
         if (remaining == null) {
           return const Err(ValidationFailure(
@@ -281,6 +294,9 @@ class FirestoreReplenishmentRepository implements ReplenishmentRepository {
           }
           final data = rs.data()!;
           reqData[item.requestId] = data;
+          if (data['releaseState'] == 'localPending') {
+            throw StateError(_unsyncedMessage);
+          }
           // A dispute since the report started already credited the fund.
           if (((data['returnedCentavos'] ?? 0) as int) > 0) {
             throw StateError(
@@ -447,6 +463,9 @@ class FirestoreReplenishmentRepository implements ReplenishmentRepository {
           }
           final data = rs.data()!;
           reqData[item.requestId] = data;
+          if (data['releaseState'] == 'localPending') {
+            throw StateError(_unsyncedMessage);
+          }
           // A dispute since the report started already credited the fund.
           if (((data['returnedCentavos'] ?? 0) as int) > 0) {
             throw StateError(

@@ -68,6 +68,54 @@ void main() {
     expect(res.valueOrNull!.total.centavos, 800000);
   });
 
+  group('a release that has not synced (the fund was never debited)', () {
+    const message = 'A selected release has not synced yet. '
+        'Try again once it has.';
+    Future<void> unsync() => db
+        .collection('requests')
+        .doc('r1')
+        .update({'releaseState': 'localPending'});
+    Future<Map<String, dynamic>> fund() async =>
+        (await db.collection('funds').doc('f1').get()).data()!;
+
+    test('cannot be added to a report', () async {
+      await unsync();
+      final res = await FirestoreReplenishmentRepository(db).createDraft(
+          fundId: 'f1', items: [full('r1')], createdByUid: 'inc');
+      expect((res.failureOrNull as ValidationFailure).message, message);
+      expect((await fund())['status'], 'low');
+    });
+
+    test('fails submit and credits nothing', () async {
+      final repo = FirestoreReplenishmentRepository(db);
+      final draft = (await repo.createDraft(
+              fundId: 'f1', items: [full('r1')], createdByUid: 'inc'))
+          .valueOrNull!;
+      await unsync();
+      final res =
+          await repo.submit(replenishment: draft, actorUid: 'inc', notes: '');
+      expect((res.failureOrNull as ValidationFailure).message, message);
+      expect((await fund())['availableBalanceCentavos'], 200000);
+    });
+
+    test('fails approval of a legacy submitted report', () async {
+      await unsync();
+      await db.collection('replenishments').doc('rep1').set({
+        'companyId': 'c1', 'fundId': 'f1', 'status': 'submitted',
+        'requestIds': ['r1'], 'totalCentavos': 400000, 'reportNotes': '',
+        'createdByUid': 'inc', 'submittedByUid': 'inc',
+        'items': [full('r1').copyWithAmount(400000).toMap()],
+      });
+      final snap = await db.collection('replenishments').doc('rep1').get();
+      final res = await FirestoreReplenishmentRepository(db).approve(
+        replenishment: Replenishment.fromMap('rep1', snap.data()!),
+        actorUid: 'boss',
+      );
+      expect((res.failureOrNull as ValidationFailure).message, message);
+      expect((await fund())['availableBalanceCentavos'], 200000);
+    });
+  });
+
   group('a request whose dispute returned its cash', () {
     const returnedMessage =
         'A request in this report was disputed and returned to the fund.';

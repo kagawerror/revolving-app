@@ -132,10 +132,9 @@ class RequestDetailScreen extends ConsumerWidget {
     final canManage = role?.canManageFundOrAdmin ?? false;
     final visual = requestVisual(request);
     final canDecide =
-        canApprove && request.status == RequestStatus.released;
-    // An unsynced release never debited the fund, so there is nothing for a
-    // dispute to return yet. The repository refuses it too.
-    final canDispute = canDecide && request.releaseState != 'localPending';
+        canApprove &&
+        request.status == RequestStatus.released &&
+        !request.isAwaitingSync;
     // The incharge (or an admin) may cancel a request that is STILL `created`
     // — nothing has been deducted, so there is nothing to reverse. Deliberately
     // NOT offered from `released` onward: that cash is out of the fund and must
@@ -147,7 +146,7 @@ class RequestDetailScreen extends ConsumerWidget {
     // denormalized notification. Display-only; never feeds money/transition.
     if (canDecide || canReject) ref.watch(fundByIdProvider(request.fundId));
     // An offline release captured on this device but not yet server-confirmed.
-    final isLocalPending = request.releaseState == 'localPending';
+    final isLocalPending = request.isAwaitingSync;
     // A conflicted (overdraft-on-sync) release the incharge can resolve.
     final isConflict = request.status == RequestStatus.conflict;
     final isDisputed = request.status == RequestStatus.disputed;
@@ -343,20 +342,18 @@ class RequestDetailScreen extends ConsumerWidget {
                   label: const Text('Acknowledge'),
                 ),
               ),
-              if (canDispute) ...[
-                const SizedBox(width: AppTokens.md),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _dispute(context, ref),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: scheme.error,
-                      side: BorderSide(color: scheme.error),
-                    ),
-                    icon: const Icon(Icons.report_problem_rounded),
-                    label: const Text('Dispute'),
+              const SizedBox(width: AppTokens.md),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _dispute(context, ref),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: scheme.error,
+                    side: BorderSide(color: scheme.error),
                   ),
+                  icon: const Icon(Icons.report_problem_rounded),
+                  label: const Text('Dispute'),
                 ),
-              ],
+              ),
             ]).animate().fadeIn(delay: 160.ms, duration: 280.ms),
           ],
 

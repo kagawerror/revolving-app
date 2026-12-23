@@ -287,8 +287,12 @@ service cloud.firestore {
           && request.resource.data.createdByUid == resource.data.createdByUid
           && request.resource.data.clientReleaseId == resource.data.clientReleaseId)
         // POST-HOC ACKNOWLEDGE: approver/admin acknowledges a released spend.
+        // Not while 'localPending': RELEASE-CONFIRM, which debits the fund, needs
+        // the request to still be 'released'. Replenishing is barred for the same
+        // reason, or the fund is credited for cash it never deducted.
         || (resource.data.status == 'released'
           && request.resource.data.status == 'acknowledged'
+          && resource.data.get('releaseState', '') != 'localPending'
           && (isApprover() || isAdmin())
           && request.resource.data.amountCentavos == resource.data.amountCentavos
           && request.resource.data.get('releaseProofUrl', '') == resource.data.get('releaseProofUrl', '')
@@ -370,6 +374,7 @@ service cloud.firestore {
         // in-flight 'submitted' reports they still drain.
         || (resource.data.status in ['released', 'acknowledged', 'disputed']
           && (isIncharge() || isApprover() || isAdmin())
+          && resource.data.get('releaseState', '') != 'localPending'
           && returnedOf(resource.data) == 0
           && request.resource.data.status == 'replenished'
           && request.resource.data.replenishmentId is string
@@ -383,6 +388,7 @@ service cloud.firestore {
         // auto-approve submit transaction (see full-replenishment clause above).
         || (resource.data.status in ['released', 'acknowledged', 'disputed']
           && (isIncharge() || isApprover() || isAdmin())
+          && resource.data.get('releaseState', '') != 'localPending'
           && returnedOf(resource.data) == 0
           && request.resource.data.status == resource.data.status
           && request.resource.data.replenishedCentavos
