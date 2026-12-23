@@ -211,7 +211,7 @@ class _RequestRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = request;
-    final visual = requestStatusVisual(r.status);
+    final visual = requestVisual(r);
 
     return AppListTile(
       leading: _LeadingIcon(icon: visual.icon, tone: visual.tone),

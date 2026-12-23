@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:excel/excel.dart' show Excel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rev_app/core/money/money.dart';
 import 'package:rev_app/features/reports/domain/report_csv.dart';
@@ -78,14 +79,14 @@ void main() {
         '',
       );
       final lines = csv.trimRight().split('\n');
-      expect(lines.first, 'Requestor,Purpose,Date,Amount,Pending sync');
+      expect(lines.first, 'Requestor,Purpose,Date,Amount,Pending sync,Disputed - returned');
       // A blank fund name groups under the 'Unassigned' fund banner, then the
       // detail row, then a per-fund subtotal.
       expect(lines[1], 'Fund,Unassigned');
       expect(lines[2],
-          '"Doe, Jane","Fuel ""premium""",2026-06-13,1250.00,no');
-      expect(lines[3], 'Subtotal,,,1250.00,');
-      expect(lines.last, 'GRAND TOTAL,June 2026,,1250.00,');
+          '"Doe, Jane","Fuel ""premium""",2026-06-13,1250.00,no,no');
+      expect(lines[3], 'Subtotal,,,1250.00,,');
+      expect(lines.last, 'GRAND TOTAL,June 2026,,1250.00,,');
       // No peso symbol anywhere.
       expect(csv.contains('₱'), isFalse);
     });
@@ -111,7 +112,7 @@ void main() {
       // then the column header row.
       expect(lines.first, 'Company,"Acme, Inc."');
       expect(lines[1], '');
-      expect(lines[2], 'Requestor,Purpose,Date,Amount,Pending sync');
+      expect(lines[2], 'Requestor,Purpose,Date,Amount,Pending sync,Disputed - returned');
     });
 
     test('omits Company line cleanly when companyName is empty', () {
@@ -135,7 +136,50 @@ void main() {
       // blank separator DOES appear after each fund group, so we only assert
       // the start is clean rather than the whole file being gap-free.)
       expect(csv.startsWith('\n'), isFalse, reason: 'no leading blank gap');
-      expect(csv.split('\n').first, 'Requestor,Purpose,Date,Amount,Pending sync');
+      expect(csv.split('\n').first, 'Requestor,Purpose,Date,Amount,Pending sync,Disputed - returned');
+    });
+  });
+
+  group('a release whose dispute returned the cash', () {
+    ReleasedRequestRow row(String who, {required bool isReturned}) =>
+        ReleasedRequestRow(
+          requestId: who,
+          beneficiaryName: who,
+          purpose: 'Fuel',
+          amount: Money.fromCentavos(10000),
+          effectiveDate: DateTime(2026, 6, 13),
+          datePending: false,
+          isReturned: isReturned,
+          fundName: 'PC',
+        );
+    final summary = releasedSummary([
+      row('Ann', isReturned: true),
+      row('Bob', isReturned: false),
+    ]);
+
+    test('is marked in the CSV and still counted in the total', () {
+      final csv = releasedReportCsv(summary, 'June 2026', '');
+      expect(csv, contains('Ann,Fuel,2026-06-13,100.00,no,yes'));
+      expect(csv, contains('Bob,Fuel,2026-06-13,100.00,no,no'));
+      expect(csv, contains('GRAND TOTAL,June 2026,,200.00,,'));
+    });
+
+    test('is marked in the last Excel column', () {
+      final book =
+          Excel.decodeBytes(releasedReportXlsx(summary, 'June 2026', ''));
+      final rows = [
+        for (final r in book['Released'].rows)
+          [for (final c in r) c?.value?.toString()],
+      ];
+      expect(rows.first.last, 'Disputed - returned');
+      expect(rows.firstWhere((r) => r.first == 'Ann').last, 'yes');
+      expect(rows.firstWhere((r) => r.first == 'Bob').last, 'no');
+    });
+
+    test('is marked beside the purpose in the PDF', () {
+      expect(releasedPdfPurpose(summary.rows[0]),
+          'Fuel (disputed - returned)');
+      expect(releasedPdfPurpose(summary.rows[1]), 'Fuel');
     });
   });
 

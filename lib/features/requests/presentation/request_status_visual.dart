@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/status_pill.dart';
+import '../domain/fund_request.dart';
 import '../domain/request_status.dart';
 
 /// Maps a [RequestStatus] to a consistent, color-coded pill tone + readable
@@ -24,4 +25,19 @@ import '../domain/request_status.dart';
     case RequestStatus.replenished:
       return (label: 'Replenished', tone: StatusTone.success, icon: Icons.autorenew_rounded);
   }
+}
+
+/// [requestStatusVisual] for a whole request. Prefer this wherever the request
+/// is at hand: a dispute that returned its cash shares the `disputed` status
+/// with older ones that did not, and only the request can tell them apart.
+({String label, StatusTone tone, IconData icon}) requestVisual(
+    FundRequest request) {
+  if (request.isReturned) {
+    return (
+      label: 'Disputed – returned',
+      tone: StatusTone.danger,
+      icon: Icons.undo_rounded,
+    );
+  }
+  return requestStatusVisual(request.status);
 }

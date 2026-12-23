@@ -641,7 +641,7 @@ class _RecentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final visual = requestStatusVisual(request.status);
+    final visual = requestVisual(request);
     // Compute once and reuse for both the trailing glance view and the
     // read-only detail sheet, threading the pending-partial the tile already
     // holds — never recomputed or refetched.

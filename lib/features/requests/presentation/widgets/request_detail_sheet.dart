@@ -140,8 +140,8 @@ class _RequestDetailSheet extends ConsumerWidget {
                         ),
                       ],
 
-                      // Partial-liquidation breakdown — only when present.
-                      if (breakdown.hasAnyPartial) ...[
+                      // Partial-liquidation / dispute-return breakdown — only when present.
+                      if (breakdown.hasDeductions) ...[
                         const SizedBox(height: AppTokens.lg),
                         SurfaceCard(
                           child: Column(
@@ -185,7 +185,7 @@ class _SheetHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final visual = requestStatusVisual(request.status);
+    final visual = requestVisual(request);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(

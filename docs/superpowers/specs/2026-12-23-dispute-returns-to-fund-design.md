@@ -1,7 +1,7 @@
 # Disputing a release returns the money to the fund
 
 **Date:** 2026-12-23
-**Status:** Draft, awaiting approval
+**Status:** Approved and implemented
 **Size:** Small change (moves money, so fully tested)
 
 ## Why
@@ -63,8 +63,8 @@ beneficiary still holds the cash, the audit shows a shortage, as intended.
 - Released report (screen, PDF, CSV, Excel): the row is marked, and the original
   released total is unchanged.
 
-**Firestore rules.** A dispute must record the correct returned amount, must not
-be on a `localPending` release, and must raise the fund balance by the same
+**Firestore rules.** A dispute that returns money must record the correct amount,
+must not be on a `localPending` release, and must raise the fund balance by the same
 amount in the same commit. Returned requests cannot be replenished.
 
 ## Out of scope
@@ -75,9 +75,14 @@ amount in the same commit. Returned requests cannot be replenished.
 
 ## Rollout
 
-Release the app first, then deploy the rules once approvers have updated. Until
-an approver updates, their disputes work the old way (no return). After the
-rules are deployed, an outdated app can no longer dispute.
+Deploy the rules first, then release the app. (Changed during implementation: the
+original order was app first.) An outdated incharge app ignores `returnedCentavos`
+and would replenish a returned request, crediting the fund twice; only the rules
+can stop it.
+
+The rules still accept a dispute without a return, so outdated approver apps keep
+working the old way: no money moves and the request stays replenishable. Once
+everyone has updated, that branch can be removed.
 
 ## Testing
 

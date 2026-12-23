@@ -15,12 +15,19 @@ class ReleasedRequestRow extends Equatable {
     required this.effectiveDate,
     required this.datePending,
     required this.fundName,
+    this.isReturned = false,
   });
 
   final String requestId;
   final String beneficiaryName;
   final String purpose;
+
+  /// The amount originally released. Not reduced when [isReturned]: the report
+  /// is about cash that left the fund, so the row is marked instead.
   final Money amount;
+
+  /// True when a dispute returned this release's cash to the fund.
+  final bool isReturned;
 
   /// The name of the fund this release was drawn from, resolved from the fund
   /// doc by id. Empty when the fund is missing/blank/deleted — the report then
@@ -44,6 +51,7 @@ class ReleasedRequestRow extends Equatable {
     effectiveDate,
     datePending,
     fundName,
+    isReturned,
   ];
 }
 

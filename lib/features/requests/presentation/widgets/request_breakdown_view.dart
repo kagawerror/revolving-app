@@ -42,10 +42,10 @@ class RequestBreakdownView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // No partials → behave exactly like the legacy single-amount line so plain
+    // Nothing subtracted → behave exactly like the legacy single-amount line so plain
     // requests are visually untouched. The caller decides whether to even mount
     // this widget, but collapsing here keeps the contract self-contained.
-    if (!breakdown.hasAnyPartial) {
+    if (!breakdown.hasDeductions) {
       return _AmountText(
         amount: breakdown.original,
         compact: compact,
@@ -94,6 +94,12 @@ class _CompactBreakdown extends StatelessWidget {
               amount: breakdown.approvedPartial,
               hint: 'partial · approved',
               tone: StatusTone.success,
+            ),
+          if (breakdown.hasReturned)
+            _CompactPartialLine(
+              amount: breakdown.returned,
+              hint: 'returned to fund',
+              tone: StatusTone.danger,
             ),
           // Thin rule above the remaining line (the "----" in the spec). Sized
           // to the content so it doesn't stretch the trailing column.
@@ -215,6 +221,15 @@ class _FullBreakdown extends StatelessWidget {
             ),
           ),
           ..._middleBand(),
+          if (breakdown.hasReturned) ...[
+            const SizedBox(height: AppTokens.sm),
+            _FullRow(
+              label: 'Returned to fund',
+              amount: breakdown.returned,
+              negative: true,
+              tone: StatusTone.danger,
+            ),
+          ],
           const SizedBox(height: AppTokens.md),
           const Divider(height: 1),
           const SizedBox(height: AppTokens.md),
@@ -492,6 +507,10 @@ String _semanticSummary(RequestBreakdown b, [List<LiquidationEntry>? entries]) {
         parts.add('note: ${e.remarks}');
       }
     }
+  }
+
+  if (b.hasReturned) {
+    parts.add('returned to fund ${b.returned.format()}');
   }
 
   final tail = b.hasPending ? ' including pending' : '';

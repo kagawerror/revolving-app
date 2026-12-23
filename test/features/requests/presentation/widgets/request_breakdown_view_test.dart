@@ -54,6 +54,46 @@ Future<void> _pump(
     ));
 
 void main() {
+  group('cash returned by a dispute', () {
+    final returned = RequestBreakdown(
+      original: Money.fromCentavos(100000),
+      approvedPartial: Money.zero,
+      pendingPartial: Money.zero,
+      returned: Money.fromCentavos(100000),
+      projectedRemaining: Money.zero,
+    );
+
+    testWidgets('full variant shows the returned row', (tester) async {
+      await _pump(tester, breakdown: returned);
+      expect(find.text('Returned to fund'), findsOneWidget);
+      expect(find.text('− ${Money.fromCentavos(100000).format()}'),
+          findsOneWidget);
+      expect(find.text(Money.zero.format()), findsOneWidget);
+    });
+
+    testWidgets('compact variant shows the returned line', (tester) async {
+      await _pump(tester, breakdown: returned, compact: true);
+      expect(find.text('returned to fund'), findsOneWidget);
+    });
+
+    testWidgets('sits alongside itemized partials', (tester) async {
+      await _pump(
+        tester,
+        breakdown: RequestBreakdown(
+          original: Money.fromCentavos(100000),
+          approvedPartial: Money.fromCentavos(40000),
+          pendingPartial: Money.zero,
+          returned: Money.fromCentavos(60000),
+          projectedRemaining: Money.zero,
+        ),
+        entries: [_entry(centavos: 40000)],
+      );
+      expect(find.text('Returned to fund'), findsOneWidget);
+      expect(find.text('− ${Money.fromCentavos(40000).format()}'),
+          findsOneWidget);
+    });
+  });
+
   group('compact variant', () {
     testWidgets('renders the lumped partial hints and ignores entries',
         (tester) async {

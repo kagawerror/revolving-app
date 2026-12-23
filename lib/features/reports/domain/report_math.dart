@@ -34,6 +34,7 @@ List<ReleasedRequestRow> releasedRowsInWindow(
         effectiveDate: effective,
         datePending: released == null,
         fundName: fundNameById[r.fundId] ?? '',
+        isReturned: r.isReturned,
       ),
     );
   }

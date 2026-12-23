@@ -125,7 +125,7 @@ class _ApproverInbox extends ConsumerWidget {
                       children: [
                         for (final r in list)
                           Builder(builder: (context) {
-                            final visual = requestStatusVisual(r.status);
+                            final visual = requestVisual(r);
                             return AppListTile(
                               leading: const _LeadingIcon(
                                 icon: Icons.person_rounded,

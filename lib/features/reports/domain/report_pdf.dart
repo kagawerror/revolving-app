@@ -22,6 +22,11 @@ String _pdfPeso(Money m) =>
 final _brand = PdfColor.fromInt(0xFF0B6E4F);
 final _brandTint = PdfColor.fromInt(0xFFE8F1ED);
 
+/// Purpose cell for a released row, marked when a dispute returned the cash.
+/// Plain hyphen: the PDF's built-in font has no en dash.
+String releasedPdfPurpose(ReleasedRequestRow r) =>
+    r.isReturned ? '${r.purpose} (disputed - returned)' : r.purpose;
+
 /// Print-ready PDF for the released-requests report: a title, the period label,
 /// a name/purpose/date/amount table, and a bold GRAND TOTAL row. Amounts use
 /// the human peso format (₱) since the PDF is human-facing. Async because
@@ -46,7 +51,7 @@ Future<Uint8List> releasedReportPdf(
       for (final r in rows)
         [
           r.beneficiaryName,
-          r.purpose,
+          releasedPdfPurpose(r),
           '${dateFmt.format(r.effectiveDate)}${r.datePending ? ' (pending)' : ''}',
           'PHP ${_pdfPeso(r.amount)}',
         ],

@@ -185,8 +185,9 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
     if (res.showOnError(context)) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
-        ..showSnackBar(const SnackBar(
-            content: Text('Release flagged for follow-up')));
+        ..showSnackBar(SnackBar(
+            content: Text('Disputed. ${widget.request.remaining.format()} '
+                'returned to the fund.')));
     } else {
       setState(() => _busy = false);
     }
@@ -276,19 +277,22 @@ class _ReviewCardState extends ConsumerState<_ReviewCard> {
                     label: const Text('Acknowledge'),
                   ),
                 ),
-                const SizedBox(width: AppTokens.md),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _busy ? null : _dispute,
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(64, 52),
-                      foregroundColor: scheme.error,
-                      side: BorderSide(color: scheme.error),
+                // Nothing to return until an offline release has synced.
+                if (r.releaseState != 'localPending') ...[
+                  const SizedBox(width: AppTokens.md),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : _dispute,
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(64, 52),
+                        foregroundColor: scheme.error,
+                        side: BorderSide(color: scheme.error),
+                      ),
+                      icon: const Icon(Icons.report_problem_rounded, size: 18),
+                      label: const Text('Dispute'),
                     ),
-                    icon: const Icon(Icons.report_problem_rounded, size: 18),
-                    label: const Text('Dispute'),
                   ),
-                ),
+                ],
               ],
             ),
           ],
@@ -421,7 +425,7 @@ class _ArtefactThumb extends StatelessWidget {
 
 /// Dispute reason collector — a confirmation sheet that REQUIRES a short reason
 /// (the backend `dispute(reason:)` takes one) and makes explicit that disputing
-/// does NOT reverse the cash; it flags the release for follow-up. Returns the
+/// returns the unreplenished amount to the fund and closes the request. Returns the
 /// trimmed reason on confirm, or null on cancel.
 ///
 /// Submit stays disabled until the reason is non-empty (disabled-until-valid),
@@ -513,7 +517,7 @@ class _DisputeReasonSheetState extends State<DisputeReasonSheet> {
               ],
             ),
             const SizedBox(height: AppTokens.sm),
-            // The honest, load-bearing line: a dispute does NOT claw back cash.
+            // The load-bearing line: exactly what confirming does to the money.
             Container(
               padding: const EdgeInsets.all(AppTokens.md),
               decoration: BoxDecoration(
@@ -521,9 +525,8 @@ class _DisputeReasonSheetState extends State<DisputeReasonSheet> {
                 borderRadius: AppTokens.brField,
               ),
               child: Text(
-                'The ${r.amount.format()} to ${r.beneficiaryName} has already '
-                'been released — disputing does NOT reverse it. This flags the '
-                'release for follow-up and records your reason.',
+                '${r.remaining.format()} will be returned to the fund. '
+                'This request will be closed.',
                 style: textTheme.bodyMedium
                     ?.copyWith(color: scheme.onErrorContainer),
               ),

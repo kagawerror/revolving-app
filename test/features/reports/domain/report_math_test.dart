@@ -56,6 +56,17 @@ void main() {
   final window = periodWindow(PeriodGranularity.month, DateTime(2026, 6, 10));
 
   group('releasedRowsInWindow', () {
+    test('keeps a returned dispute at its full amount, marked', () {
+      final rows = releasedRowsInWindow([
+        req(id: 'a', releasedAt: DateTime(2026, 6, 9), status: RequestStatus.disputed)
+            .copyWith(returnedCentavos: 10000),
+        req(id: 'b', releasedAt: DateTime(2026, 6, 8), status: RequestStatus.disputed),
+      ], window);
+      expect(rows.map((r) => (r.requestId, r.isReturned)),
+          [('a', true), ('b', false)]);
+      expect(rows.first.amount.centavos, 10000);
+    });
+
     test('keeps releases inside the window, drops outside', () {
       final rows = releasedRowsInWindow([
         req(id: 'in', releasedAt: DateTime(2026, 6, 5)),

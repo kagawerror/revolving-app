@@ -41,6 +41,7 @@ Uint8List releasedReportXlsx(
     TextCellValue('Date'),
     TextCellValue('Amount'),
     TextCellValue('Pending sync'),
+    TextCellValue('Disputed - returned'),
   ]);
   final groups = groupByFund<ReleasedRequestRow>(
     summary.rows,
@@ -60,6 +61,7 @@ Uint8List releasedReportXlsx(
         TextCellValue(_iso(r.effectiveDate)),
         DoubleCellValue(_pesos(r.amount)),
         TextCellValue(r.datePending ? 'yes' : 'no'),
+        TextCellValue(r.isReturned ? 'yes' : 'no'),
       ]);
     }
     sheet.appendRow(<CellValue?>[
@@ -67,6 +69,7 @@ Uint8List releasedReportXlsx(
       null,
       null,
       DoubleCellValue(_pesos(group.subtotal)),
+      null,
       null,
     ]);
     sheet.appendRow(<CellValue?>[null]);
@@ -76,6 +79,7 @@ Uint8List releasedReportXlsx(
     TextCellValue(periodLabel),
     null,
     DoubleCellValue(_pesos(summary.grandTotal)),
+    null,
     null,
   ]);
 

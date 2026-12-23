@@ -108,7 +108,7 @@ class RequestRowAction extends ConsumerWidget {
       );
 
   Widget _statusPill() {
-    final visual = requestStatusVisual(request.status);
+    final visual = requestVisual(request);
     return StatusPill(
       label: visual.label,
       tone: visual.tone,

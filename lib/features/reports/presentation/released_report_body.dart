@@ -272,6 +272,15 @@ class _ReleasedRow extends StatelessWidget {
                       icon: Icons.cloud_upload_rounded,
                     ),
                   ),
+                if (row.isReturned)
+                  const Padding(
+                    padding: EdgeInsets.only(top: AppTokens.xs),
+                    child: StatusPill(
+                      label: 'Disputed – returned',
+                      tone: StatusTone.danger,
+                      icon: Icons.undo_rounded,
+                    ),
+                  ),
               ],
             ),
           ),

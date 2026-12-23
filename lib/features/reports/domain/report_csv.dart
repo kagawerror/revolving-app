@@ -49,7 +49,16 @@ String releasedReportCsv(
 ) {
   final b = StringBuffer();
   _writeCompanyHeader(b, companyName);
-  b.writeln(_row(['Requestor', 'Purpose', 'Date', 'Amount', 'Pending sync']));
+  b.writeln(
+    _row([
+      'Requestor',
+      'Purpose',
+      'Date',
+      'Amount',
+      'Pending sync',
+      'Disputed - returned',
+    ]),
+  );
   final groups = groupByFund<ReleasedRequestRow>(
     summary.rows,
     (r) => r.fundName,
@@ -66,10 +75,13 @@ String releasedReportCsv(
           _isoDate(r.effectiveDate),
           moneyPesosBare(r.amount),
           r.datePending ? 'yes' : 'no',
+          r.isReturned ? 'yes' : 'no',
         ]),
       );
     }
-    b.writeln(_row(['Subtotal', '', '', moneyPesosBare(group.subtotal), '']));
+    b.writeln(
+      _row(['Subtotal', '', '', moneyPesosBare(group.subtotal), '', '']),
+    );
     b.writeln();
   }
   b.writeln(
@@ -78,6 +90,7 @@ String releasedReportCsv(
       periodLabel,
       '',
       moneyPesosBare(summary.grandTotal),
+      '',
       '',
     ]),
   );

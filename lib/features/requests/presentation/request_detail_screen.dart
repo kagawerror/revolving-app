@@ -130,9 +130,12 @@ class RequestDetailScreen extends ConsumerWidget {
     final role = ref.watch(currentUserProvider).valueOrNull?.role;
     final canApprove = role?.canApproveOrAdmin ?? false;
     final canManage = role?.canManageFundOrAdmin ?? false;
-    final visual = requestStatusVisual(request.status);
+    final visual = requestVisual(request);
     final canDecide =
         canApprove && request.status == RequestStatus.released;
+    // An unsynced release never debited the fund, so there is nothing for a
+    // dispute to return yet. The repository refuses it too.
+    final canDispute = canDecide && request.releaseState != 'localPending';
     // The incharge (or an admin) may cancel a request that is STILL `created`
     // — nothing has been deducted, so there is nothing to reverse. Deliberately
     // NOT offered from `released` onward: that cash is out of the fund and must
@@ -256,9 +259,10 @@ class RequestDetailScreen extends ConsumerWidget {
           ).animate().fadeIn(delay: 60.ms, duration: 280.ms),
 
           // Amount breakdown — only when this request has any partial
-          // replenishment (approved and/or submitted-for-approval). Plain
+          // replenishment (approved and/or submitted-for-approval) or cash
+          // returned by a dispute. Plain
           // requests skip this card entirely, leaving the screen unchanged.
-          if (breakdown.hasAnyPartial) ...[
+          if (breakdown.hasDeductions) ...[
             const SizedBox(height: AppTokens.lg),
             SurfaceCard(
               child: RequestBreakdownView(
@@ -321,7 +325,7 @@ class RequestDetailScreen extends ConsumerWidget {
           ],
 
           // Dispute audit: the recorded reason + who/when, so anyone opening a
-          // disputed release sees the follow-up note (cash is NOT reversed).
+          // disputed release sees why it was disputed.
           if (isDisputed && (request.disputedReason?.isNotEmpty ?? false)) ...[
             const SizedBox(height: AppTokens.lg),
             _DisputeCard(request: request)
@@ -339,18 +343,20 @@ class RequestDetailScreen extends ConsumerWidget {
                   label: const Text('Acknowledge'),
                 ),
               ),
-              const SizedBox(width: AppTokens.md),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _dispute(context, ref),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: scheme.error,
-                    side: BorderSide(color: scheme.error),
+              if (canDispute) ...[
+                const SizedBox(width: AppTokens.md),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _dispute(context, ref),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: scheme.error,
+                      side: BorderSide(color: scheme.error),
+                    ),
+                    icon: const Icon(Icons.report_problem_rounded),
+                    label: const Text('Dispute'),
                   ),
-                  icon: const Icon(Icons.report_problem_rounded),
-                  label: const Text('Dispute'),
                 ),
-              ),
+              ],
             ]).animate().fadeIn(delay: 160.ms, duration: 280.ms),
           ],
 
@@ -621,8 +627,7 @@ class _ConflictCard extends StatelessWidget {
 }
 
 /// Dispute audit card — shows the recorded reason for a disputed release. The
-/// honest line (cash is NOT reversed) lives in the dispute flow; here it's a
-/// read-only record of the follow-up note.
+/// returned amount, if any, is in the breakdown card.
 class _DisputeCard extends StatelessWidget {
   const _DisputeCard({required this.request});
   final FundRequest request;
