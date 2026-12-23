@@ -161,6 +161,15 @@ service cloud.firestore {
       }
     }
 
+    // Cash a dispute has already returned to the fund for this request.
+    function returnedOf(data) { return data.get('returnedCentavos', 0); }
+
+    // Whether [fundId]'s balance rises by exactly [amount] in this commit.
+    function fundCredited(fundId, amount) {
+      return getAfter(/databases/$(database)/documents/funds/$(fundId)).data.availableBalanceCentavos
+        == get(/databases/$(database)/documents/funds/$(fundId)).data.availableBalanceCentavos + amount;
+    }
+
     match /requests/{requestId} {
       allow read: if isAdmin() || sameCompany(resource.data.companyId);
 
@@ -171,7 +180,7 @@ service cloud.firestore {
       // The offline-create image backfill is enforced by the CREATE IMAGE
       // BACKFILL clause in the `update` block below (created->created changing
       // only proofImageUrl/pendingImageRef, requiring a real proof URL).
-      allow create: if (isIncharge()
+      allow create: if returnedOf(request.resource.data) == 0 && ((isIncharge()
           && request.resource.data.companyId in myCompanyIds()
           && request.resource.data.createdByUid == request.auth.uid
           && request.resource.data.status == 'created'
@@ -187,12 +196,20 @@ service cloud.firestore {
           && ((request.resource.data.proofImageUrl is string
               && request.resource.data.proofImageUrl.size() > 0)
             || (request.resource.data.get('pendingImageRef', '') is string
-              && request.resource.data.get('pendingImageRef', '').size() > 0)));
+              && request.resource.data.get('pendingImageRef', '').size() > 0))));
 
       // Release-first lifecycle. Mirrors RequestStatus._allowed exactly. Admin is
       // a superuser across companies, but every status check below stays so admin
       // cannot make an illegal transition.
-      allow update: if (sameCompany(resource.data.companyId) || isAdmin()) && (
+      //
+      // MONEY: returnedCentavos marks cash a dispute put back in the fund. Only
+      // DISPUTE may set it; every other clause must leave it untouched, or a
+      // client could close a request without a credit (or reopen a credited one).
+      allow update: if (sameCompany(resource.data.companyId) || isAdmin())
+        && ((resource.data.status != 'disputed'
+              && request.resource.data.status == 'disputed')
+            || returnedOf(request.resource.data) == returnedOf(resource.data))
+        && (
         // CREATE IMAGE BACKFILL: fills the deferred create proof photo for an
         // offline-created request. The request may since have moved on (a doc
         // created offline can also be RELEASED offline, so its server status is
@@ -272,14 +289,33 @@ service cloud.firestore {
           && request.resource.data.get('releaseProofUrl', '') == resource.data.get('releaseProofUrl', '')
           && request.resource.data.get('releaseSignatureUrl', '') == resource.data.get('releaseSignatureUrl', ''))
         // DISPUTE: approver/admin disputes a released OR acknowledged spend, and
-        // must stamp themselves as the disputer. No money/proof changes.
+        // must stamp themselves as the disputer. Amounts, fund and proof are
+        // pinned.
+        //
+        // MONEY: a dispute returns the unreplenished remainder to the fund, so
+        // returnedCentavos must equal it exactly, the fund must rise by the same
+        // amount in this commit, and an unsynced release (never debited) cannot
+        // be returned.
+        //
+        // The `== 0` branch is for app versions that predate the return: they
+        // flag the spend, move no money, and leave it replenishable. Remove that
+        // branch once every approver has updated.
         || ((isApprover() || isAdmin())
           && resource.data.status in ['released', 'acknowledged']
           && request.resource.data.status == 'disputed'
           && request.resource.data.disputedByUid == request.auth.uid
           && request.resource.data.amountCentavos == resource.data.amountCentavos
+          && request.resource.data.get('replenishedCentavos', 0) == resource.data.get('replenishedCentavos', 0)
+          && request.resource.data.companyId == resource.data.companyId
+          && request.resource.data.fundId == resource.data.fundId
           && request.resource.data.get('releaseProofUrl', '') == resource.data.get('releaseProofUrl', '')
-          && request.resource.data.get('releaseSignatureUrl', '') == resource.data.get('releaseSignatureUrl', ''))
+          && request.resource.data.get('releaseSignatureUrl', '') == resource.data.get('releaseSignatureUrl', '')
+          && (returnedOf(request.resource.data) == 0
+            || (returnedOf(request.resource.data) > 0
+              && returnedOf(request.resource.data)
+                  == resource.data.amountCentavos - resource.data.get('replenishedCentavos', 0)
+              && resource.data.get('releaseState', '') != 'localPending'
+              && fundCredited(resource.data.fundId, returnedOf(request.resource.data)))))
         // REJECT BEFORE RELEASE: incharge/approver/admin cancels a request whose
         // cash was NEVER released (`created -> rejected`). Mirrors
         // RequestStatus._allowed (created -> rejected) and the repository's
@@ -318,7 +354,9 @@ service cloud.firestore {
           && resource.data.status == 'conflict'
           && request.resource.data.status == 'rejected')
         // Full replenishment: released OR acknowledged OR disputed ->
-        // replenished. Disputed/acknowledged cash is still reconcilable.
+        // replenished. Acknowledged cash, and disputed cash that was NOT
+        // returned to the fund, is still reconcilable. A returned dispute is
+        // closed: replenishing it would credit the fund twice.
         // Captured proof + signature stay immutable. Mirrors
         // RequestStatus._allowed (released/acknowledged/disputed -> replenished).
         // Incharge is permitted because replenishment now auto-approves on the
@@ -327,6 +365,7 @@ service cloud.firestore {
         // in-flight 'submitted' reports they still drain.
         || ((isIncharge() || isApprover() || isAdmin())
           && resource.data.status in ['released', 'acknowledged', 'disputed']
+          && returnedOf(resource.data) == 0
           && request.resource.data.status == 'replenished'
           && request.resource.data.replenishmentId is string
           && request.resource.data.get('releaseProofUrl', '') == resource.data.get('releaseProofUrl', '')
@@ -339,6 +378,7 @@ service cloud.firestore {
         // auto-approve submit transaction (see full-replenishment clause above).
         || ((isIncharge() || isApprover() || isAdmin())
           && resource.data.status in ['released', 'acknowledged', 'disputed']
+          && returnedOf(resource.data) == 0
           && request.resource.data.status == resource.data.status
           && request.resource.data.replenishedCentavos
               > resource.data.get('replenishedCentavos', 0)
