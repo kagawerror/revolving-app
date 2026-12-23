@@ -28,6 +28,12 @@ class FundRequest extends Equatable {
   /// as 0. The request closes (`replenished`) when a Full covers the remainder.
   final int replenishedCentavos;
 
+  /// Centavos returned to the fund because an approver disputed the release (the
+  /// unreplenished remainder at that moment). Above 0 the request is closed.
+  /// Default 0, including on requests disputed before disputes returned money:
+  /// those are still outstanding and stay replenishable.
+  final int returnedCentavos;
+
   /// Server creation time. Null until the serverTimestamp materializes on the
   /// first server round-trip (and absent on legacy docs). Read-only: never set
   /// on create (toCreateMap uses FieldValue.serverTimestamp()).
@@ -87,6 +93,7 @@ class FundRequest extends Equatable {
     this.releaseProofUrl = '',
     this.releaseSignatureUrl = '',
     this.replenishedCentavos = 0,
+    this.returnedCentavos = 0,
     this.createdAt,
     this.releasedAt,
     this.releaseState,
@@ -106,15 +113,24 @@ class FundRequest extends Equatable {
 
   Money get replenished => Money.fromCentavos(replenishedCentavos);
 
-  /// Outstanding amount still owed back to the fund (amount − replenished).
-  Money get remaining => amount - replenished;
+  Money get returned => Money.fromCentavos(returnedCentavos);
+
+  /// Whether a dispute returned this request's cash to the fund, closing it.
+  bool get isReturned => returnedCentavos > 0;
+
+  /// Outstanding amount still owed back to the fund
+  /// (amount − replenished − returned).
+  Money get remaining => amount - replenished - returned;
 
   /// Whether this request still belongs in the incharge's active per-fund list.
-  /// Fully-finished outcomes — `replenished` (reconciled) and `rejected` — are
+  /// Fully-finished outcomes — `replenished` (reconciled), `rejected`, and
+  /// disputed releases whose cash was returned — are
   /// hidden there to keep the worklist focused; they remain in Firestore and in
   /// reports / the request detail screen. Display-only.
   bool get isActiveInFund =>
-      status != RequestStatus.replenished && status != RequestStatus.rejected;
+      status != RequestStatus.replenished &&
+      status != RequestStatus.rejected &&
+      !isReturned;
 
   factory FundRequest.fromMap(String id, Map<String, dynamic> m) => FundRequest(
         id: id,
@@ -130,6 +146,7 @@ class FundRequest extends Equatable {
         releaseProofUrl: (m['releaseProofUrl'] ?? '') as String,
         releaseSignatureUrl: (m['releaseSignatureUrl'] ?? '') as String,
         replenishedCentavos: (m['replenishedCentavos'] ?? 0) as int,
+        returnedCentavos: (m['returnedCentavos'] ?? 0) as int,
         createdAt: (m['createdAt'] as Timestamp?)?.toDate(),
         releasedAt: (m['releasedAt'] as Timestamp?)?.toDate(),
         releaseState: m['releaseState'] as String?,
@@ -175,6 +192,7 @@ class FundRequest extends Equatable {
     String? releaseProofUrl,
     String? releaseSignatureUrl,
     int? replenishedCentavos,
+    int? returnedCentavos,
     DateTime? createdAt,
     DateTime? releasedAt,
     String? releaseState,
@@ -201,6 +219,7 @@ class FundRequest extends Equatable {
         releaseProofUrl: releaseProofUrl ?? this.releaseProofUrl,
         releaseSignatureUrl: releaseSignatureUrl ?? this.releaseSignatureUrl,
         replenishedCentavos: replenishedCentavos ?? this.replenishedCentavos,
+        returnedCentavos: returnedCentavos ?? this.returnedCentavos,
         createdAt: createdAt ?? this.createdAt,
         releasedAt: releasedAt ?? this.releasedAt,
         releaseState: releaseState ?? this.releaseState,
@@ -219,7 +238,7 @@ class FundRequest extends Equatable {
         id, companyId, fundId, createdByUid, beneficiaryName,
         amount, purpose, proofImageUrl, status, replenishmentId,
         releaseProofUrl, releaseSignatureUrl,
-        replenishedCentavos, createdAt, releasedAt,
+        replenishedCentavos, returnedCentavos, createdAt, releasedAt,
         releaseState, clientReleaseId,
         disputedReason, disputedByUid, disputedAt,
         rejectedReason, rejectedByUid, rejectedAt, pendingImageRef,
