@@ -74,6 +74,8 @@ describe('handleRemoveRequestFile', () => {
   let fields: Record<string, any> | null;
   let destroy: () => Response;
   let commitResponses: Response[];
+  let lookup: () => Response;
+  let sharedIn: string | null; // `collection.field` of another document using the file
 
   beforeEach(() => {
     calls = [];
@@ -83,6 +85,8 @@ describe('handleRemoveRequestFile', () => {
     fields = { status: s('released'), releaseState: s('serverConfirmed'), proofImageUrl: s(URL_OK) };
     destroy = () => new Response('{"result":"ok"}');
     commitResponses = [];
+    lookup = () => new Response(JSON.stringify({ secure_url: URL_OK }));
+    sharedIn = null;
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
       const url = String(input);
@@ -102,6 +106,20 @@ describe('handleRemoveRequestFile', () => {
         return fields
           ? new Response(JSON.stringify({ fields, updateTime: 'T1' }))
           : new Response('{}', { status: 404 });
+      }
+      if (url === 'https://api.cloudinary.com/v1_1/demo/resources/image/upload/rev_app/proofs/abc123') {
+        calls.push('lookup');
+        return lookup();
+      }
+      if (url.endsWith('/documents:runQuery')) {
+        calls.push('query');
+        const q = JSON.parse(init!.body as string).structuredQuery;
+        expect(q.where.fieldFilter.value).toEqual(s(URL_OK));
+        const key = `${q.from[0].collectionId}.${q.where.fieldFilter.field.fieldPath}`;
+        // The request itself always matches its own query.
+        const own = key === 'requests.proofImageUrl' ? [{ document: { name: 'x/requests/r1' } }] : [{}];
+        return new Response(JSON.stringify(
+          key === sharedIn ? [...own, { document: { name: 'x/other/r2' } }] : own));
       }
       if (url === 'https://api.cloudinary.com/v1_1/demo/image/destroy') {
         calls.push('destroy');
@@ -154,7 +172,9 @@ describe('handleRemoveRequestFile', () => {
   it('records the trail, destroys the file, then clears the link', async () => {
     const res = await run();
     expect(res.status).toBe(200);
-    expect(calls).toEqual(['role', 'read', 'commit', 'destroy', 'commit']);
+    expect(calls).toEqual([
+      'role', 'read', 'lookup', ...Array(5).fill('query'), 'commit', 'destroy', 'commit',
+    ]);
 
     const first = commits[0].writes[0];
     expect(first.currentDocument).toEqual({ updateTime: 'T1' });
@@ -223,6 +243,39 @@ describe('handleRemoveRequestFile', () => {
     expect(calls).toEqual(['role', 'read']);
   });
 
+  it.each([
+    'requests.proofImageUrl',
+    'requests.releaseProofUrl',
+    'requests.releaseSignatureUrl',
+    'fundAudits.proofImageUrl',
+    'users.photoUrl',
+  ])('refuses a file also used by another %s', async (where) => {
+    sharedIn = where;
+    const res = await run();
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toEqual({ error: 'shared_file' });
+    expect(calls).not.toContain('commit');
+    expect(calls).not.toContain('destroy');
+  });
+
+  it('refuses a file used twice in the same request', async () => {
+    fields!.releaseProofUrl = s(URL_OK);
+    expect((await run()).status).toBe(409);
+    expect(calls).not.toContain('destroy');
+  });
+
+  it('refuses a reworded link, which would hide who else uses the file', async () => {
+    fields!.proofImageUrl = s(URL_OK.replace('v1797990510', 'v1'));
+    expect((await run()).status).toBe(409);
+    expect(calls).toEqual(['role', 'read', 'lookup']);
+  });
+
+  it('deletes nothing when Cloudinary cannot confirm the file', async () => {
+    lookup = () => new Response('{}', { status: 500 });
+    expect((await run()).status).toBe(502);
+    expect(calls).toEqual(['role', 'read', 'lookup']);
+  });
+
   it('deletes nothing when the request changed meanwhile', async () => {
     commitResponses = [
       new Response('{"error":{"status":"FAILED_PRECONDITION"}}', { status: 400 }),
@@ -248,12 +301,13 @@ describe('handleRemoveRequestFile', () => {
 
   it('a retry finishes with the original reason and admin', async () => {
     Object.assign(fields!, trail('pending'));
+    lookup = () => new Response('{}', { status: 404 });
     destroy = () => new Response('{"result":"not found"}');
     const res = await run({
       body: { requestId: 'r1', field: 'proofImageUrl', reason: 'Other reason' },
     });
     expect(res.status).toBe(200);
-    expect(calls).toEqual(['role', 'read', 'destroy', 'commit']);
+    expect(calls).toEqual(['role', 'read', 'lookup', 'destroy', 'commit']);
     expect(commits[0].writes[1].update.fields).toMatchObject({
       actorUid: s('admin0'),
       note: s('First reason'),

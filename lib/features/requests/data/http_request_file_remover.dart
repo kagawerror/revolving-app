@@ -83,6 +83,9 @@ Failure mapRemoveFileError(int statusCode, String body) {
     case 409 when body.contains('unsupported_file'):
       return const ValidationFailure(
           'This file is not in the app’s storage, so it cannot be removed here.');
+    case 409 when body.contains('shared_file'):
+      return const ValidationFailure(
+          'This file is also used by another record, so it cannot be removed.');
     case 409:
       return const ValidationFailure(
           'This request was just updated. Try again.');

@@ -276,7 +276,7 @@ repeating a finished removal changes nothing.
 | `401`  | `unauthorized`                             | Missing or invalid ID token.                             |
 | `403`  | `forbidden`                                | Caller is not an admin.                                  |
 | `404`  | `not_found`                                | No such request, or it has no such file.                 |
-| `409`  | `not_synced`, `changed`, `unsupported_file` | Upload still waiting; request just edited; file is not in our Cloudinary cloud. |
+| `409`  | `not_synced`, `changed`, `unsupported_file`, `shared_file` | Upload still waiting; request just edited; link is not a genuine file in our Cloudinary cloud; another record uses the same file. |
 | `502`  | `file_host_failed`                         | Cloudinary did not delete the file. Retry.               |
 | `500`  | `server_error`                             | Misconfiguration or another upstream failure.            |
 

@@ -77,6 +77,25 @@ export async function signCloudinaryParams(
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * The address Cloudinary itself gives an image, `null` if the image is already
+ * gone. Throws if Cloudinary cannot say.
+ */
+async function canonicalUrl(env: RemoveFileEnv, publicId: string): Promise<string | null> {
+  const path = publicId.split('/').map(encodeURIComponent).join('/');
+  const resp = await fetch(
+    `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/resources/image/upload/${path}`,
+    {
+      headers: {
+        Authorization: `Basic ${btoa(`${env.CLOUDINARY_API_KEY}:${env.CLOUDINARY_API_SECRET}`)}`,
+      },
+    },
+  );
+  if (resp.status === 404) return null;
+  if (!resp.ok) throw new Error('lookup_failed');
+  return ((await resp.json()) as { secure_url: string }).secure_url;
+}
+
 /** Destroys the image. "Not found" is success, so a retry can finish. */
 async function destroyImage(env: RemoveFileEnv, publicId: string): Promise<boolean> {
   const params = {
@@ -119,6 +138,44 @@ async function commit(env: AdminEnv, accessToken: string, writes: unknown[]): Pr
       body: JSON.stringify({ writes }),
     },
   );
+}
+
+/** Every place the app stores the URL of an uploaded image. */
+const IMAGE_FIELDS = [
+  ...REMOVABLE_FIELDS.map((field) => ['requests', field]),
+  ['fundAudits', 'proofImageUrl'],
+  ['users', 'photoUrl'],
+];
+
+/** Whether any document other than [requestId] uses [url]. Throws on failure. */
+async function isUsedElsewhere(
+  env: AdminEnv,
+  accessToken: string,
+  url: string,
+  requestId: string,
+): Promise<boolean> {
+  const found = await Promise.all(
+    IMAGE_FIELDS.map(async ([collectionId, fieldPath]) => {
+      const resp = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${env.FB_PROJECT_ID}/databases/(default)/documents:runQuery`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId }],
+              where: { fieldFilter: { field: { fieldPath }, op: 'EQUAL', value: str(url) } },
+              limit: 2, // the request itself, and one other
+            },
+          }),
+        },
+      );
+      if (!resp.ok) throw new Error('query_failed');
+      const rows = (await resp.json()) as { document?: { name: string } }[];
+      return rows.some((r) => r.document && !r.document.name.endsWith(`/requests/${requestId}`));
+    }),
+  );
+  return found.includes(true);
 }
 
 // ---------------------------------------------------------------------------
@@ -191,6 +248,26 @@ async function removeFile(
   }
   const publicId = cloudinaryPublicId(url, env.CLOUDINARY_CLOUD_NAME);
   if (!publicId) return errResp(409, 'unsupported_file');
+
+  // A request can be made to point at another record's file. Deleting it here
+  // would destroy that record's evidence and leave the trail in the wrong place.
+  // The link must be Cloudinary's own, or a reworded one could hide the sharing.
+  let canonical: string | null;
+  try {
+    canonical = await canonicalUrl(env, publicId);
+  } catch {
+    console.error('cloudinary_lookup_failed', requestId, field);
+    return errResp(502, 'file_host_failed');
+  }
+  if (canonical !== null) {
+    if (canonical !== url) return errResp(409, 'unsupported_file');
+    if (
+      REMOVABLE_FIELDS.some((f) => f !== field && text(f) === url) ||
+      (await isUsedElsewhere(env, accessToken, url, requestId))
+    ) {
+      return errResp(409, 'shared_file');
+    }
+  }
 
   // An unfinished removal keeps its first reason and admin.
   const callerName =

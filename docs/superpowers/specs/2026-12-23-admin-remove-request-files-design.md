@@ -52,6 +52,8 @@ from the app. Steps:
 2. Validate: `field` is one of the three, and the trimmed reason is 5–500 characters.
 3. Read the request. Refuse if there is no file, if the release is `localPending`,
    if `pendingImageRef` is set, or if the URL is not an image in our Cloudinary cloud.
+   Also refuse if another request, fund audit or profile uses the same file, so a
+   request pointed at someone else's file cannot be used to destroy it.
 4. Record the trail as `pending`, on condition that the request has not changed.
 5. Delete the file with Cloudinary's signed destroy call, with `invalidate` on.
    "Not found" counts as success, so a retry can finish.

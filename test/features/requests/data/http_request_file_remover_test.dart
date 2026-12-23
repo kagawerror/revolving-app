@@ -75,6 +75,7 @@ void main() {
     (404, 'not_found', NotFoundFailure, 'no longer exists'),
     (409, 'not_synced', ValidationFailure, 'still syncing'),
     (409, 'unsupported_file', ValidationFailure, 'storage'),
+    (409, 'shared_file', ValidationFailure, 'also used'),
     (409, 'changed', ValidationFailure, 'just updated'),
     (502, 'file_host_failed', UnexpectedFailure, 'Try again to finish'),
     (500, 'server_error', UnexpectedFailure, 'Could not remove'),
