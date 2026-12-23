@@ -790,7 +790,8 @@ class FirestoreRequestRepository implements RequestRepository {
           body:
               'A cash release was disputed. The amount was returned to the fund.',
           requestId: current.id,
-          requestAmountCentavos: current.amount.centavos,
+          // The body says this amount went back, so not the full request.
+          requestAmountCentavos: outcome.returned.centavos,
           requestBeneficiaryName: current.beneficiaryName,
           fundName: fundName,
           actorName: actorName,

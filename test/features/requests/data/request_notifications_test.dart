@@ -173,6 +173,21 @@ void main() {
     });
   });
 
+  test('requestDisputed shows the amount returned, not the full request',
+      () async {
+    await seedFund();
+    final req = await seedRequest('released');
+    await fake
+        .collection('requests')
+        .doc('r1')
+        .update({'replenishedCentavos': 80000});
+
+    await repo.dispute(request: req, actorUid: 'app1', reason: 'wrong');
+
+    final n = (await notifsOfType('requestDisputed')).single;
+    expect(n['requestAmountCentavos'], 120000);
+  });
+
   group('requestRejected (conflict → rejected)', () {
     test('stages incharge notification; no money moved', () async {
       await seedFund();
