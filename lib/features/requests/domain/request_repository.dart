@@ -134,8 +134,11 @@ abstract interface class RequestRepository {
   });
 
   /// DISPUTE: an approver flags a released/acknowledged spend
-  /// (`released | acknowledged → disputed`). Records the reason + actor; NO
-  /// balance change. Disputed cash is still reconcilable via replenishment.
+  /// (`released | acknowledged → disputed`). Records the reason + actor and,
+  /// in the same transaction, returns the unreplenished remainder to the fund
+  /// (`returnedCentavos`). That closes the request: it can no longer be
+  /// replenished. Fails for a release that has not synced (`localPending`),
+  /// because the fund has not been debited for it yet.
   /// [actorName]/[fundName] are optional display values denormalized onto the
   /// `requestDisputed` notification. The dispute [reason] is NEVER put in the
   /// notification body (PII) — it stays on the detail screen.

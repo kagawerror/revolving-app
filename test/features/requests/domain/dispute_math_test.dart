@@ -28,7 +28,7 @@ FundRequest _request({
       'amountCentavos': 100000,
       'status': status,
       'replenishedCentavos': replenished,
-      if (returned != null) 'returnedCentavos': returned,
+      'returnedCentavos': ?returned,
     });
 
 void main() {

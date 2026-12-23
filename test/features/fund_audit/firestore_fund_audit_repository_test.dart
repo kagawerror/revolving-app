@@ -60,6 +60,23 @@ void main() {
       expect(data['varianceCentavos'], -30000);
     });
 
+    test('fetchOutstandingForFund leaves out cash a dispute returned',
+        () async {
+      final fake = FakeFirebaseFirestore();
+      for (final (id, returned) in [('old', null), ('returned', 10000)]) {
+        await fake.collection('requests').doc(id).set({
+          'companyId': 'c1',
+          'fundId': 'f1',
+          'status': 'disputed',
+          'amountCentavos': 10000,
+          'returnedCentavos': ?returned,
+        });
+      }
+      final res = await FirestoreFundAuditRepository(fake)
+          .fetchOutstandingForFund('c1', 'f1');
+      expect(res.valueOrNull!.map((r) => r.id), ['old']);
+    });
+
     test(
         'fetchOutstandingForFund returns released/acknowledged/disputed for the '
         'fund and nets partial replenishment via remaining', () async {

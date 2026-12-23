@@ -166,9 +166,10 @@ void main() {
       expect(n['actorName'], 'Approver Ann');
       expect(n['fundName'], 'Petty Cash');
       // PII guard: neither the body nor any field carries the reason.
-      expect(n['body'], 'A cash release was disputed.');
+      expect(n['body'],
+          'A cash release was disputed. The amount was returned to the fund.');
       expect(n.values.contains('secret amount mismatch detail'), isFalse);
-      expect(await fundBalance(), 500000);
+      expect(await fundBalance(), 700000);
     });
   });
 

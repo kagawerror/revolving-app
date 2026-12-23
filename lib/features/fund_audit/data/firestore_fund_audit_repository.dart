@@ -42,7 +42,11 @@ class FirestoreFundAuditRepository implements FundAuditRepository {
           .where('status', whereIn: RequestStatus.outstandingStatusNames)
           .get();
       final requests =
-          snap.docs.map((d) => FundRequest.fromMap(d.id, d.data())).toList();
+          snap.docs
+              .map((d) => FundRequest.fromMap(d.id, d.data()))
+              // A returned dispute keeps its status but owes the fund nothing.
+              .where((r) => !r.isReturned)
+              .toList();
       return Ok(requests);
     } catch (e, st) {
       developer.log('fetch outstanding for fund failed',

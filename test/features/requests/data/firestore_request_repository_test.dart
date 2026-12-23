@@ -58,6 +58,17 @@ void main() {
     });
   });
 
+  test('outstanding streams leave out cash a dispute returned', () async {
+    await seed('old', companyId: 'c1', status: 'disputed', createdAt: DateTime(2026, 1, 1));
+    await seed('returned', companyId: 'c1', status: 'disputed', createdAt: DateTime(2026, 1, 2));
+    await db.collection('requests').doc('returned').update({'returnedCentavos': 1});
+
+    expect((await repo.watchOutstandingByCompany('c1').first).map((r) => r.id), ['old']);
+    expect((await repo.watchOutstandingAll(25).first).map((r) => r.id), ['old']);
+    // Still listed as a dispute.
+    expect((await repo.watchDisputed('c1').first).map((r) => r.id), ['returned', 'old']);
+  });
+
   group('watchApproverActedRecent', () {
     test('returns only acted statuses for the company, newest-first', () async {
       await seed('ack', companyId: 'c1', status: 'acknowledged', createdAt: DateTime(2026, 1, 1));

@@ -1,5 +1,6 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rev_app/core/error/failure.dart';
 import 'package:rev_app/features/requests/data/firestore_request_repository.dart';
 import 'package:rev_app/features/requests/domain/fund_request.dart';
 import 'package:rev_app/features/requests/domain/request_status.dart';
@@ -90,47 +91,131 @@ void main() {
   });
 
   group('dispute', () {
-    test('moves released → disputed, stamps reason/by/at, history, NO balance',
-        () async {
+    Future<Map<String, dynamic>> request() async =>
+        (await fake.collection('requests').doc('r1').get()).data()!;
+    Future<Map<String, dynamic>> fund() async =>
+        (await fake.collection('funds').doc('f1').get()).data()!;
+    Future<void> expectNothingWritten(String status) async {
+      final r = await request();
+      expect(r['status'], status);
+      expect(r['returnedCentavos'], isNull);
+      expect(await history(), isEmpty);
+      expect((await fake.collection('notifications').get()).docs, isEmpty);
+    }
+
+    test('returns a released request to the fund and records it', () async {
       await seedFund();
       final req = await seedRequest('released');
 
       final result = await repo.dispute(
         request: req,
         actorUid: 'approver1',
-        reason: 'amount mismatch',
+        reason: 'wrong attachment',
       );
 
       expect(result.isOk, isTrue);
-      final after =
-          (await fake.collection('requests').doc('r1').get()).data()!;
+      final after = await request();
       expect(after['status'], 'disputed');
-      expect(after['disputedReason'], 'amount mismatch');
+      expect(after['disputedReason'], 'wrong attachment');
       expect(after['disputedByUid'], 'approver1');
       expect(after['disputedAt'], isNotNull);
-      expect(await fundBalance(), 500000);
+      expect(after['returnedCentavos'], 200000);
+      expect(after['amountCentavos'], 200000);
 
-      final dispEvents =
-          (await history()).where((m) => m['to'] == 'disputed').toList();
-      expect(dispEvents, hasLength(1));
-      expect(dispEvents.first['from'], 'released');
+      final f = await fund();
+      expect(f['availableBalanceCentavos'], 700000);
+      expect(f['status'], 'active');
+      expect(f['originalBudgetCentavos'], 10000000);
+      expect(f['adjustmentsCentavos'], isNull);
+
+      final events = await history();
+      expect(events, hasLength(1));
+      expect(events.first['from'], 'released');
+      expect(events.first['to'], 'disputed');
+      expect(events.first['note'], 'wrong attachment');
+      expect(events.first['returnedCentavos'], 200000);
     });
 
-    test('moves acknowledged → disputed', () async {
+    test('returns an acknowledged request to the fund', () async {
       await seedFund();
       final req = await seedRequest('acknowledged');
 
       final result = await repo.dispute(
-        request: req,
-        actorUid: 'approver1',
-        reason: 'late objection',
-      );
+          request: req, actorUid: 'approver1', reason: 'late objection');
 
       expect(result.isOk, isTrue);
-      final after =
-          (await fake.collection('requests').doc('r1').get()).data()!;
-      expect(after['status'], 'disputed');
+      expect((await request())['status'], 'disputed');
+      expect(await fundBalance(), 700000);
+      expect((await history()).first['from'], 'acknowledged');
+    });
+
+    test('a low fund becomes active when the return lifts it', () async {
+      await seedFund(balance: 200000, status: 'low');
+      final req = await seedRequest('released');
+
+      await repo.dispute(request: req, actorUid: 'a', reason: 'wrong');
+
+      expect((await fund())['status'], 'active');
+    });
+
+    test('a stale screen returns only the true remainder', () async {
+      await seedFund();
+      final stale = await seedRequest('released');
+      await fake
+          .collection('requests')
+          .doc('r1')
+          .update({'replenishedCentavos': 80000});
+
+      final result =
+          await repo.dispute(request: stale, actorUid: 'a', reason: 'wrong');
+
+      expect(result.isOk, isTrue);
+      expect((await request())['returnedCentavos'], 120000);
+      expect(await fundBalance(), 620000);
+    });
+
+    test('a second dispute fails and credits nothing', () async {
+      await seedFund();
+      final req = await seedRequest('released');
+      await repo.dispute(request: req, actorUid: 'a', reason: 'wrong');
+
+      // Same stale `released` object, as from a second approver's open screen.
+      final second =
+          await repo.dispute(request: req, actorUid: 'b', reason: 'again');
+
+      expect(second.failureOrNull, isA<ValidationFailure>());
+      expect(await fundBalance(), 700000);
+      expect((await request())['disputedByUid'], 'a');
+      expect(await history(), hasLength(1));
+    });
+
+    test('blocks a release that has not synced: the fund was never debited',
+        () async {
+      await seedFund();
+      final req = await seedRequest('released');
+      await fake
+          .collection('requests')
+          .doc('r1')
+          .update({'releaseState': 'localPending'});
+
+      final result =
+          await repo.dispute(request: req, actorUid: 'a', reason: 'wrong');
+
+      expect((result.failureOrNull as ValidationFailure).message,
+          'This release has not synced yet. Try again once it has.');
+      await expectNothingWritten('released');
       expect(await fundBalance(), 500000);
+    });
+
+    test('changes nothing when the fund is missing', () async {
+      final req = await seedRequest('released');
+
+      final result =
+          await repo.dispute(request: req, actorUid: 'a', reason: 'wrong');
+
+      expect((result.failureOrNull as ValidationFailure).message,
+          'Fund not found.');
+      await expectNothingWritten('released');
     });
   });
 

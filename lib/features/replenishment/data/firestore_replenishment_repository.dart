@@ -120,7 +120,8 @@ class FirestoreReplenishmentRepository implements ReplenishmentRepository {
         }
         final amount = (d.data()['amountCentavos'] ?? 0) as int;
         final repl = (d.data()['replenishedCentavos'] ?? 0) as int;
-        final remaining = amount - repl;
+        final returned = (d.data()['returnedCentavos'] ?? 0) as int;
+        final remaining = amount - repl - returned;
         if (remaining > 0) remainingById[d.id] = remaining;
       }
       // Validate each item and recompute amounts.
@@ -280,6 +281,11 @@ class FirestoreReplenishmentRepository implements ReplenishmentRepository {
           }
           final data = rs.data()!;
           reqData[item.requestId] = data;
+          // A dispute since the report started already credited the fund.
+          if (((data['returnedCentavos'] ?? 0) as int) > 0) {
+            throw StateError(
+                'A request in this report was disputed and returned to the fund.');
+          }
           final amount = (data['amountCentavos'] ?? 0) as int;
           final prior = (data['replenishedCentavos'] ?? 0) as int;
           if (prior + item.amount.centavos > amount) {
@@ -441,6 +447,11 @@ class FirestoreReplenishmentRepository implements ReplenishmentRepository {
           }
           final data = rs.data()!;
           reqData[item.requestId] = data;
+          // A dispute since the report started already credited the fund.
+          if (((data['returnedCentavos'] ?? 0) as int) > 0) {
+            throw StateError(
+                'A request in this report was disputed and returned to the fund.');
+          }
           final amount = (data['amountCentavos'] ?? 0) as int;
           final prior = (data['replenishedCentavos'] ?? 0) as int;
           if (prior + item.amount.centavos > amount) {

@@ -68,6 +68,80 @@ void main() {
     expect(res.valueOrNull!.total.centavos, 800000);
   });
 
+  group('a request whose dispute returned its cash', () {
+    const returnedMessage =
+        'A request in this report was disputed and returned to the fund.';
+
+    Future<void> dispute(String id) async {
+      final snap = await db.collection('requests').doc(id).get();
+      final res = await FirestoreRequestRepository(db).dispute(
+        request: FundRequest.fromMap(id, snap.data()!),
+        actorUid: 'boss',
+        reason: 'wrong attachment',
+      );
+      expect(res.isOk, isTrue);
+    }
+
+    Future<Map<String, dynamic>> fund() async =>
+        (await db.collection('funds').doc('f1').get()).data()!;
+
+    test('cannot be added to a new report', () async {
+      await dispute('r1');
+      final res = await FirestoreReplenishmentRepository(db).createDraft(
+          fundId: 'f1', items: [full('r1')], createdByUid: 'inc');
+      expect((res.failureOrNull as ValidationFailure).message,
+          'Some selected requests are no longer available to replenish.');
+    });
+
+    for (final (name, item) in [
+      ('full', full('r1')),
+      ('partial', partial('r1', 100000, 'some')),
+    ]) {
+      test('fails a $name submit when disputed after the draft started, '
+          'crediting the fund once and leaving it unlocked', () async {
+        final repo = FirestoreReplenishmentRepository(db);
+        final draft = (await repo.createDraft(
+                fundId: 'f1', items: [item, full('r2')], createdByUid: 'inc'))
+            .valueOrNull!;
+
+        await dispute('r1');
+        expect((await fund())['status'], 'replenishing');
+
+        final res =
+            await repo.submit(replenishment: draft, actorUid: 'inc', notes: '');
+        expect((res.failureOrNull as ValidationFailure).message,
+            returnedMessage);
+        await repo.discardDraft(replenishment: draft);
+
+        expect((await fund())['availableBalanceCentavos'], 600000);
+        expect((await fund())['status'], 'active');
+        final r1 = (await db.collection('requests').doc('r1').get()).data()!;
+        expect(r1['status'], 'disputed');
+        final r2 = (await db.collection('requests').doc('r2').get()).data()!;
+        expect(r2['status'], 'released');
+      });
+    }
+
+    test('fails approval of a legacy submitted report', () async {
+      await db.collection('replenishments').doc('rep1').set({
+        'companyId': 'c1', 'fundId': 'f1', 'status': 'submitted',
+        'requestIds': ['r1'], 'totalCentavos': 400000, 'reportNotes': '',
+        'createdByUid': 'inc', 'submittedByUid': 'inc',
+        'items': [full('r1').copyWithAmount(400000).toMap()],
+      });
+      await dispute('r1');
+      final snap = await db.collection('replenishments').doc('rep1').get();
+
+      final res = await FirestoreReplenishmentRepository(db).approve(
+        replenishment: Replenishment.fromMap('rep1', snap.data()!),
+        actorUid: 'boss',
+      );
+
+      expect((res.failureOrNull as ValidationFailure).message, returnedMessage);
+      expect((await fund())['availableBalanceCentavos'], 600000);
+    });
+  });
+
   test('createDraft still excludes non-replenishable statuses (created, '
       'rejected, replenished)', () async {
     await db.collection('requests').doc('r1').update({'status': 'created'});

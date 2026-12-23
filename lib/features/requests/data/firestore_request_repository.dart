@@ -13,6 +13,7 @@ import '../../reports/domain/report_period.dart';
 import '../../sync/domain/release_intent.dart';
 import '../../sync/domain/release_reconcile.dart';
 import '../../sync/domain/release_sync_result.dart';
+import '../domain/dispute_math.dart';
 import '../domain/fund_request.dart';
 import '../domain/release_math.dart';
 import '../domain/release_preconditions.dart';
@@ -117,6 +118,11 @@ class FirestoreRequestRepository implements RequestRepository {
       .snapshots()
       .map((s) => s.docs.map((d) => FundRequest.fromMap(d.id, d.data())).toList());
 
+  /// Drops disputes whose cash is already back in the fund. They keep the
+  /// `disputed` status, so the status filter in the query cannot exclude them.
+  static List<FundRequest> _outstanding(Iterable<FundRequest> requests) =>
+      requests.where((r) => !r.isReturned).toList();
+
   @override
   Stream<List<FundRequest>> watchOutstandingByCompany(String companyId) =>
       _requests
@@ -125,7 +131,7 @@ class FirestoreRequestRepository implements RequestRepository {
           .orderBy('createdAt', descending: true)
           .snapshots()
           .map((s) =>
-              s.docs.map((d) => FundRequest.fromMap(d.id, d.data())).toList());
+              _outstanding(s.docs.map((d) => FundRequest.fromMap(d.id, d.data()))));
 
   @override
   Stream<List<FundRequest>> watchConflicts(String companyId) => _requests
@@ -157,7 +163,7 @@ class FirestoreRequestRepository implements RequestRepository {
       .orderBy('createdAt', descending: true)
       .limit(limit)
       .snapshots()
-      .map((s) => s.docs.map((d) => FundRequest.fromMap(d.id, d.data())).toList());
+      .map((s) => _outstanding(s.docs.map((d) => FundRequest.fromMap(d.id, d.data()))));
 
   @override
   Future<Result<List<FundRequest>>> fetchByCompanyAndPeriod(
@@ -711,6 +717,10 @@ class FirestoreRequestRepository implements RequestRepository {
         ),
       );
 
+  /// MONEY: disputing reverses the release. One transaction marks the request
+  /// `disputed`, credits its unreplenished remainder back to the fund, and
+  /// records that amount as `returnedCentavos`, which closes the request to any
+  /// later replenishment.
   @override
   Future<Result<void>> dispute({
     required FundRequest request,
@@ -718,34 +728,83 @@ class FirestoreRequestRepository implements RequestRepository {
     required String reason,
     String? actorName,
     String? fundName,
-  }) =>
-      _plainTransition(
-        request: request,
-        to: RequestStatus.disputed,
-        actorUid: actorUid,
-        note: reason,
-        extraUpdate: {
+  }) async {
+    if (!request.status.canTransitionTo(RequestStatus.disputed)) {
+      return Err(ValidationFailure(
+          'Cannot move ${request.status.name} → ${RequestStatus.disputed.name}.'));
+    }
+    _RequestAlert? alert;
+    try {
+      await _db.runTransaction((tx) async {
+        // Reset per-attempt so a transaction RETRY never re-fires a stale push.
+        alert = null;
+        final ref = _requests.doc(request.id);
+        final snap = await tx.get(ref);
+        if (!snap.exists) throw StateError('Request not found.');
+        // Everything below uses the server's copy, never the caller's: a
+        // partial replenishment since the screen loaded shrinks the return.
+        final current = FundRequest.fromMap(snap.id, snap.data()!);
+        if (!current.status.canTransitionTo(RequestStatus.disputed)) {
+          throw StateError('This request was already updated by someone else.');
+        }
+        // The fund is only debited when an offline release is confirmed, so
+        // there is nothing to give back yet.
+        if (current.releaseState == 'localPending') {
+          throw StateError(
+              'This release has not synced yet. Try again once it has.');
+        }
+        final fundSnap = await tx.get(_fundRef(current.fundId));
+        if (!fundSnap.exists) throw StateError('Fund not found.');
+        final outcome = computeDisputeReturn(
+            Fund.fromMap(fundSnap.id, fundSnap.data()!), current);
+
+        // --- writes ---
+        tx.update(ref, {
+          'status': RequestStatus.disputed.name,
           'disputedReason': reason,
           'disputedByUid': actorUid,
           'disputedAt': FieldValue.serverTimestamp(),
-        },
-        failureMessage: 'Could not record the dispute.',
+          'returnedCentavos': outcome.returned.centavos,
+        });
+        tx.update(_fundRef(current.fundId), {
+          'availableBalanceCentavos': outcome.newBalance.centavos,
+          'status': outcome.newStatus.name,
+        });
+        tx.set(ref.collection('history').doc(), {
+          'event': RequestStatus.disputed.name,
+          'actorUid': actorUid,
+          'from': current.status.name,
+          'to': RequestStatus.disputed.name,
+          'note': reason,
+          'returnedCentavos': outcome.returned.centavos,
+          'at': FieldValue.serverTimestamp(),
+        });
         // The dispute reason is PII — it is NEVER passed to the notification
         // (generic body + no reason field). It stays on the detail screen.
-        stageNotification: (tx) => _stageRequestNotification(
+        alert = _stageRequestNotification(
           tx,
-          companyId: request.companyId,
+          companyId: current.companyId,
           recipientRoles: const ['incharge'],
           type: 'requestDisputed',
           title: 'Release disputed',
-          body: 'A cash release was disputed.',
-          requestId: request.id,
-          requestAmountCentavos: request.amount.centavos,
-          requestBeneficiaryName: request.beneficiaryName,
+          body:
+              'A cash release was disputed. The amount was returned to the fund.',
+          requestId: current.id,
+          requestAmountCentavos: current.amount.centavos,
+          requestBeneficiaryName: current.beneficiaryName,
           fundName: fundName,
           actorName: actorName,
-        ),
-      );
+        );
+      });
+      _fireRequestPush(alert);
+      return const Ok(null);
+    } on StateError catch (e) {
+      return Err(ValidationFailure(e.message));
+    } catch (e, st) {
+      developer.log('dispute failed', name: 'requests', error: e, stackTrace: st);
+      return const Err(UnexpectedFailure('Could not record the dispute.'));
+    }
+  }
 
   @override
   Future<Result<void>> rejectBeforeRelease({
@@ -851,7 +910,7 @@ class FirestoreRequestRepository implements RequestRepository {
   /// Money-free guarded transition: re-reads + re-validates the status inside a
   /// transaction (concurrent-edit guard), writes the new status plus any
   /// [extraUpdate] fields, and appends a history event. Used by post-hoc
-  /// approver actions and conflict rejection — never moves money.
+  /// acknowledgement and rejections — never moves money.
   Future<Result<void>> _plainTransition({
     required FundRequest request,
     required RequestStatus to,
